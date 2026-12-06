@@ -118,8 +118,10 @@ jobs:
             - **Linux**：`netser-linux-amd64.tar.gz`，解压后 `chmod +x netser && ./netser`
 
             ### 功能
-            - TCP 客户端 / TCP 服务端 / 串口
-            - 消息表格、详情查看、十六进制与文本收发
-            - 明暗主题、自动滚动、时间戳
+            - TCP 客户端 / 服务端、UDP 客户端 / 服务端、串口
+            - MQTT 3.1.1 发布、订阅与主题筛选
+            - 内置 MCP 服务（Streamable HTTP + SSE，Token 鉴权）
+            - 消息表格、搜索筛选、详情查看、十六进制与文本收发、TXT 导出
+            - 明暗主题、自动滚动、时间戳、发送历史
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

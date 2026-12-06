@@ -15,7 +15,7 @@ import (
 
 const (
 	// Version is shown in the window title and the about dialog.
-	Version = "1.0.1"
+	Version = "2.0.0"
 
 	maxDisplayMessages = 2000
 	historyLimit       = 1000
