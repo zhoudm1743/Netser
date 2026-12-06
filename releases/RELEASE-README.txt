@@ -1,8 +1,8 @@
-# Netser v2.0.3 发布包
+# Netser v2.0.4 发布包
 
 ## 文件说明
 - `netser-windows-amd64.exe` - Windows x64 可执行文件
-- `netser-windows-amd64-v2.0.3.zip` - Windows x64 压缩包
+- `netser-windows-amd64-v2.0.4.zip` - Windows x64 压缩包
 
 ## 使用方法
 1. 下载对应架构的文件
@@ -18,12 +18,16 @@
 - 内置 MCP 服务（Streamable HTTP + SSE，Token 鉴权），Agent 可操作会话
 - 明暗主题、自动滚动、时间戳、发送历史
 
+## 修复
+- 底部状态栏在长状态文本或窗口缩放时被挤压、移出窗口的问题
+- 状态栏固定到底部，右侧 MCP 信息和丢弃计数始终保留空间
+
 ## 系统要求
 - Windows 10 / 11 x64
 - OpenGL 3.3 兼容驱动
 
 构建时间: 2026/12/06
-版本: v2.0.3
+版本: v2.0.4
 
 ## 备注
 - 本版本为 Go + meltemi 原生实现，不依赖 WebView2。
