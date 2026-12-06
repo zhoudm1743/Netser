@@ -81,7 +81,7 @@ Linux 自动化环境可设置 `NETSER_DISABLE_IME=1` 跳过 meltemi 的 XIM 初
 工作流会：
 
 1. Linux 安装 X11/OpenGL/DBus 开发库
-2. Windows 通过 MSYS2 安装 MinGW-w64
+2. Windows 通过 MSYS2 UCRT64 安装 MinGW-w64
 3. 运行 `go vet ./...`
 4. 构建并打包
 5. 标签触发时创建 GitHub Release 并上传产物
