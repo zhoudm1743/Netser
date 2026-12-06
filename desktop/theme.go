@@ -19,7 +19,7 @@ const (
 	defaultWindowHeight = 760
 	// menuBarHeight + root padding + fixed header/toolbars/composer/gaps.
 	// The spacer below the log absorbs any small rounding difference.
-	layoutChrome = 400
+	layoutChrome = 430
 	minLogHeight = 160
 )
 
@@ -57,7 +57,12 @@ func (a *App) onWindowResize(width, height int) {
 		a.layoutTimer.Stop()
 	}
 	a.layoutTimer = time.AfterFunc(80*time.Millisecond, func() {
-		a.post(func() { a.applyLayoutHeight(height) })
+		a.post(func() {
+			a.applyLayoutHeight(height)
+			a.settings.WindowWidth = width
+			a.settings.WindowHeight = height
+			saveConfig(a.settings)
+		})
 	})
 }
 

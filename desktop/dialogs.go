@@ -405,7 +405,7 @@ func buildSessionConfig(form sessionForm) (nettool.SessionConfig, error) {
 	return cfg, nil
 }
 
-func (a *App) showConfirm(title, message string, onConfirm func()) {
+func (a *App) showConfirm(title, message, confirmLabel string, onConfirm func()) {
 	if a.modal != nil {
 		a.setStatus("请先关闭当前对话框")
 		return
@@ -413,7 +413,7 @@ func (a *App) showConfirm(title, message string, onConfirm func()) {
 
 	var modal *ui.ModalWidget
 	cancelBtn := ui.Button("取消")
-	confirmBtn := ui.Button("确定").Class("danger")
+	confirmBtn := ui.Button(confirmLabel).Class("danger")
 	cancelBtn.OnClick(func() { modal.Close() })
 	confirmBtn.OnClick(func() {
 		modal.Close()
@@ -451,7 +451,7 @@ func (a *App) showMessageDetail() {
 	text := formatDetail(message)
 	area := ui.TextArea(&text).Class("detailArea")
 	area.SetValue(text)
-	area.SetSelection(0, 0)
+	area.SetSelection(0, len([]rune(text)))
 
 	var modal *ui.ModalWidget
 	closeBtn := ui.Button("关闭").Class("primary")
@@ -460,6 +460,7 @@ func (a *App) showMessageDetail() {
 	content := ui.Column(
 		ui.Label(title).Class("modalTitle"),
 		area,
+		ui.Label("内容已全选，按 Ctrl+C 复制；此窗口不保存修改").Class("hint"),
 		ui.Row(closeBtn).Gap(8),
 	).Padding(16).Gap(10)
 
@@ -478,11 +479,16 @@ func (a *App) showAbout() {
 	closeBtn := ui.Button("关闭").Class("primary")
 	closeBtn.OnClick(func() { modal.Close() })
 
+	mcpText := "MCP 服务: 已停止"
+	if running, _, url, _ := a.mcpSnapshot(); running {
+		mcpText = "MCP 端点: " + url
+	}
 	content := ui.Column(
 		ui.Label("Netser").Class("modalTitle"),
 		ui.Label("版本 "+Version),
 		ui.Label("原生 Go + meltemi 网络调试工具"),
-		ui.Label("支持 TCP 客户端、TCP 服务端、UDP、串口和 MQTT"),
+		ui.Label("支持 TCP 客户端、TCP 服务端、UDP 客户端/服务端、串口和 MQTT"),
+		ui.Label(mcpText),
 		ui.Row(closeBtn).Gap(8),
 	).Padding(20).Gap(10)
 

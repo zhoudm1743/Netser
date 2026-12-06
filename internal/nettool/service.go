@@ -83,6 +83,7 @@ func (s *Service) Create(cfg SessionConfig) (SessionSnapshot, error) {
 	s.order = append(s.order, id)
 	s.mu.Unlock()
 
+	s.emitStatus(state, StatusDisconnected)
 	return state.snapshot(), nil
 }
 
@@ -205,6 +206,7 @@ func (s *Service) Remove(id string) error {
 	}
 	s.mu.Unlock()
 
+	s.events.emit(Event{Kind: EventStatus, SessionID: id, Status: StatusDisconnected})
 	resources, _ := state.stop()
 	if resources.conn != nil {
 		resources.conn.Close()
@@ -348,7 +350,11 @@ func (s *Service) Clear(id string) error {
 	if state == nil {
 		return fmt.Errorf("会话不存在")
 	}
-	return s.store.Clear(id)
+	if err := s.store.Clear(id); err != nil {
+		return err
+	}
+	s.events.emit(Event{Kind: EventCleared, SessionID: id})
+	return nil
 }
 
 // SerialPorts lists the serial devices the OS currently exposes.

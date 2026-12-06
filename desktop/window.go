@@ -1,6 +1,10 @@
 package desktop
 
-import "github.com/zhoudm1743/meltemi/ui"
+import (
+	"strings"
+
+	"github.com/zhoudm1743/meltemi/ui"
+)
 
 // buildWindow composes the workbench layout: a narrow session sidebar, the
 // message log in the center, and a persistent composer at the bottom.
@@ -27,6 +31,11 @@ func (a *App) buildWindow() {
 		sessionConnect.SetChecked(false)
 		a.toggleConnect()
 	})
+	sessionDuplicate := ui.MenuItem("复制会话")
+	sessionDuplicate.OnClick(func() {
+		sessionDuplicate.SetChecked(false)
+		a.duplicateSession()
+	})
 	sessionDelete := ui.MenuItem("删除会话")
 	sessionDelete.OnClick(func() {
 		sessionDelete.SetChecked(false)
@@ -37,7 +46,7 @@ func (a *App) buildWindow() {
 		sessionClear.SetChecked(false)
 		a.clearMessages()
 	})
-	sessionMenu := ui.Menu("", sessionConnect, ui.MenuSeparator(), sessionDelete, sessionClear)
+	sessionMenu := ui.Menu("", sessionConnect, sessionDuplicate, ui.MenuSeparator(), sessionDelete, sessionClear)
 	a.sessionTable.OnContextMenu(func(row, column int, at ui.Point) {
 		if row < 0 {
 			return
@@ -50,17 +59,22 @@ func (a *App) buildWindow() {
 		messageDetail.SetChecked(false)
 		a.showMessageDetail()
 	})
-	messageExport := ui.MenuItem("导出消息…")
+	messageExport := ui.MenuItem("导出全部消息…")
 	messageExport.OnClick(func() {
 		messageExport.SetChecked(false)
 		a.exportMessages()
+	})
+	messageExportFiltered := ui.MenuItem("导出筛选结果…")
+	messageExportFiltered.OnClick(func() {
+		messageExportFiltered.SetChecked(false)
+		a.exportFiltered()
 	})
 	messageClear := ui.MenuItem("清空当前会话消息")
 	messageClear.OnClick(func() {
 		messageClear.SetChecked(false)
 		a.clearMessages()
 	})
-	messageMenu := ui.Menu("", messageDetail, messageExport, ui.MenuSeparator(), messageClear)
+	messageMenu := ui.Menu("", messageDetail, messageExport, messageExportFiltered, ui.MenuSeparator(), messageClear)
 	a.messageTable.OnContextMenu(func(row, column int, at ui.Point) {
 		if row < 0 {
 			return
@@ -73,6 +87,8 @@ func (a *App) buildWindow() {
 	a.sessionStatusLabel = ui.Label("").ID("sessionStatus")
 	a.messageCountLabel = ui.Label("消息 0/0").ID("messageCount")
 	a.statusLabel = ui.Label("就绪").ID("statusLine")
+	a.droppedLabel = ui.Label("").ID("droppedLine")
+	a.mcpStatusLabel = ui.Label("").ID("mcpLine")
 	a.composerTitle = ui.Label("发送").ID("composerTitle")
 
 	a.sendArea = ui.TextArea(&a.sendText).
@@ -85,7 +101,7 @@ func (a *App) buildWindow() {
 	a.connectBtn = ui.Button("连接").Class("primary").OnClick(a.toggleConnect)
 	a.deleteBtn = ui.Button("删除").Class("danger").OnClick(a.confirmRemove)
 	a.clearBtn = ui.Button("清空").OnClick(a.clearMessages)
-	a.exportBtn = ui.Button("导出").OnClick(a.exportMessages)
+	a.exportBtn = ui.Button("导出全部").OnClick(a.exportMessages)
 	a.sendBtn = ui.Button("发送").Class("primary").OnClick(a.sendMessage)
 	a.detailBtn = ui.Button("详情").OnClick(a.showMessageDetail)
 	a.historyBtn = ui.Button("历史").OnClick(a.showSendHistory)
@@ -94,11 +110,21 @@ func (a *App) buildWindow() {
 	a.sendHexCheck = ui.Checkbox("十六进制", &a.sendHex)
 	a.lineSelect = ui.Select(&a.sendLineEnding, "无换行", "LF", "CR", "CRLF").Class("lineEnding")
 	a.peerSelect = ui.Select(&a.targetLabel, "默认连接").Class("peerSelect").OnChange(func(value string) {
-		if value == "全部客户端" || value == "默认连接" || value == "自动选择" || value == "—" {
-			a.sendTarget = ""
+		if strings.HasSuffix(value, "（已断开）") {
+			a.sendTarget = strings.TrimSuffix(value, "（已断开）")
+			a.targetLabel = a.sendTarget
+			a.targetOffline = true
 			return
 		}
+		if value == "全部客户端" || value == "默认连接" || value == "自动选择" || value == "—" {
+			a.targetLabel = value
+			a.sendTarget = ""
+			a.targetOffline = false
+			return
+		}
+		a.targetLabel = value
 		a.sendTarget = value
+		a.targetOffline = false
 	})
 	a.mqttTopicInput = ui.Input(&a.mqttTopic).Class("mqttTopic").Placeholder("发布主题")
 	a.mqttQoSSelect = ui.Select(&a.mqttQoS, "0", "1", "2").Class("qosSelect")
@@ -143,17 +169,29 @@ func (a *App) buildWindow() {
 		newItem.SetChecked(false)
 		a.showNewSession()
 	})
-	connectItem := ui.MenuItem("连接 / 断开").Shortcut(ui.ModCtrl, 'k')
+	subItem := ui.MenuItem("订阅管理…")
+	subItem.OnClick(func() {
+		subItem.SetChecked(false)
+		a.showSubscriptions()
+	})
+	a.menuSubscribe = subItem
+	duplicateItem := ui.MenuItem("复制会话")
+	duplicateItem.OnClick(func() {
+		duplicateItem.SetChecked(false)
+		a.duplicateSession()
+	})
+	connectItem := ui.MenuItem("连接").Shortcut(ui.ModCtrl, 'k')
 	connectItem.OnClick(func() {
 		connectItem.SetChecked(false)
 		a.toggleConnect()
 	})
-	deleteItem := ui.MenuItem("删除会话").Shortcut(ui.ModCtrl, 'd')
+	a.menuConnect = connectItem
+	deleteItem := ui.MenuItem("删除会话").Shortcut(ui.ModCtrl|ui.ModShift, 'd')
 	deleteItem.OnClick(func() {
 		deleteItem.SetChecked(false)
 		a.confirmRemove()
 	})
-	clearItem := ui.MenuItem("清空消息").Shortcut(ui.ModCtrl, 'l')
+	clearItem := ui.MenuItem("清空消息").Shortcut(ui.ModCtrl|ui.ModShift, 'l')
 	clearItem.OnClick(func() {
 		clearItem.SetChecked(false)
 		a.clearMessages()
@@ -163,7 +201,7 @@ func (a *App) buildWindow() {
 		sendItem.SetChecked(false)
 		a.sendMessage()
 	})
-	exportItem := ui.MenuItem("导出消息…").Shortcut(ui.ModCtrl|ui.ModShift, 'e')
+	exportItem := ui.MenuItem("导出全部消息…").Shortcut(ui.ModCtrl|ui.ModShift, 'e')
 	exportItem.OnClick(func() {
 		exportItem.SetChecked(false)
 		a.exportMessages()
@@ -175,7 +213,7 @@ func (a *App) buildWindow() {
 		latestItem.SetChecked(false)
 		a.followLatest()
 	})
-	historyItem := ui.MenuItem("发送历史…").Shortcut(ui.ModCtrl, 'h')
+	historyItem := ui.MenuItem("发送历史…").Shortcut(ui.ModCtrl|ui.ModShift, 'h')
 	historyItem.OnClick(func() {
 		historyItem.SetChecked(false)
 		a.showSendHistory()
@@ -205,6 +243,11 @@ func (a *App) buildWindow() {
 	a.menuDark.OnClick(func() {
 		a.setDarkMode(a.menuDark.Checked())
 	})
+	mcpItem := ui.MenuItem("MCP 服务…")
+	mcpItem.OnClick(func() {
+		mcpItem.SetChecked(false)
+		a.showMCPConfig()
+	})
 	aboutItem := ui.MenuItem("关于 Netser")
 	aboutItem.OnClick(func() {
 		aboutItem.SetChecked(false)
@@ -212,13 +255,17 @@ func (a *App) buildWindow() {
 	})
 
 	menus := []*ui.MenuModel{
-		ui.Menu("文件", quitItem),
-		ui.Menu("会话", newItem, connectItem, deleteItem, clearItem, ui.MenuSeparator(), sendItem, exportItem),
-		ui.Menu("视图", a.menuAuto, a.menuTimestamp, a.menuHex, ui.MenuSeparator(), latestItem, historyItem, filterItem, ui.MenuSeparator(), a.menuDark),
-		ui.Menu("帮助", aboutItem),
+		ui.Menu("文件", newItem, exportItem, ui.MenuSeparator(), quitItem),
+		ui.Menu("会话", duplicateItem, connectItem, deleteItem, clearItem, ui.MenuSeparator(), sendItem, historyItem, subItem),
+		ui.Menu("视图", a.menuAuto, a.menuTimestamp, a.menuHex, ui.MenuSeparator(), latestItem, filterItem, ui.MenuSeparator(), a.menuDark),
+		ui.Menu("帮助", mcpItem, aboutItem),
 	}
 
-	a.win = a.uiApp.Window("Netser "+Version).Size(1180, 780).MinSize(1040, 700)
+	width, height := 1180, 780
+	if a.settings.WindowWidth >= 1040 && a.settings.WindowHeight >= 700 {
+		width, height = a.settings.WindowWidth, a.settings.WindowHeight
+	}
+	a.win = a.uiApp.Window("Netser "+Version).Size(width, height).MinSize(1040, 700)
 	if a.icon != nil {
 		a.win.Icon(a.icon)
 	}

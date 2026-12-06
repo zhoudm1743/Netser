@@ -45,7 +45,7 @@ func (s *Service) connectMQTT(state *sessionState, epoch uint64, cfg SessionConf
 		if status, changed := state.detachMQTT(epoch, client); changed {
 			s.emitStatus(state, status)
 			if err != nil {
-				s.events.emit(Event{Kind: EventError, SessionID: state.id, Err: err})
+				s.events.emit(Event{Kind: EventError, SessionID: state.id, Err: err, Context: "mqtt-lost"})
 			}
 		}
 	})

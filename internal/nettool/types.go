@@ -134,6 +134,7 @@ const (
 	EventStatus EventKind = iota + 1
 	EventMessage
 	EventError
+	EventCleared
 )
 
 // Event is delivered to the UI as sessions change and data arrives.
@@ -143,4 +144,5 @@ type Event struct {
 	Status    Status
 	Message   Message
 	Err       error
+	Context   string
 }

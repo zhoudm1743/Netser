@@ -11,9 +11,9 @@ import (
 func (a *App) rebuildMessages() {
 	rows := make([][]ui.TableCell, 0, len(a.filtered))
 	for _, message := range a.filtered {
-		directionColor := "#3b82f6"
+		directionColor := "#1d4ed8"
 		if message.Direction == nettool.DirectionReceive {
-			directionColor = "#10b981"
+			directionColor = "#047857"
 		}
 		rows = append(rows, []ui.TableCell{
 			{Text: formatTimestamp(message.Timestamp, a.showTimestamp)},
@@ -29,6 +29,13 @@ func (a *App) rebuildMessages() {
 	a.updatingMessages = false
 
 	a.messageCountLabel.SetText(fmt.Sprintf("消息 %d/%d", len(a.filtered), len(a.messages)))
+	if a.droppedLabel != nil {
+		if dropped := a.svc.Dropped(); dropped > 0 {
+			a.droppedLabel.SetText(fmt.Sprintf("已丢弃 %d 条", dropped))
+		} else {
+			a.droppedLabel.SetText("")
+		}
+	}
 	if a.autoScroll && len(rows) > 0 {
 		a.messageTable.ScrollTo(0, 1e9)
 	}

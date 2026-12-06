@@ -2,7 +2,9 @@ package desktop
 
 import (
 	"fmt"
+	"strconv"
 
+	"github.com/zhoudm1743/Netser/internal/nettool"
 	"github.com/zhoudm1743/meltemi/ui"
 )
 
@@ -49,7 +51,11 @@ func (a *App) showSendHistory() {
 		if entry.IsHex {
 			mode = "HEX"
 		}
-		label := fmt.Sprintf("%02d  [%s]  %s  (%s)", index+1, mode, truncateRunes(escapePreview(entry.Text), 52), entry.LineEnding)
+		suffix := " (" + entry.LineEnding + ")"
+		if snapshot, ok := a.currentSnapshot(); ok && snapshot.Kind == nettool.KindMQTT {
+			suffix = ""
+		}
+		label := fmt.Sprintf("%02d  [%s]  %s%s", index+1, mode, truncateRunes(escapePreview(entry.Text), 58), suffix)
 		labels = append(labels, label)
 		indexByLabel[label] = index
 	}
@@ -65,7 +71,11 @@ func (a *App) showSendHistory() {
 		entry := a.sendHistory[index]
 		a.sendHexCheck.SetValue(entry.IsHex)
 		a.lineSelect.SetValue(entry.LineEnding)
-		a.sendArea.SetValue(entry.Text)
+		target := a.sendArea
+		if snapshot, ok := a.currentSnapshot(); ok && snapshot.Kind == nettool.KindMQTT {
+			target = a.mqttArea
+		}
+		target.SetValue(entry.Text)
 		modal.Close()
 	})
 	closeBtn := ui.Button("关闭").OnClick(func() { modal.Close() })
@@ -78,6 +88,53 @@ func (a *App) showSendHistory() {
 	panel := ui.Label("").ID("historyPanel")
 	modal = ui.Modal(ui.Stack(panel, content))
 	a.presentModal(modal)
+}
+
+// saveComposer captures the current draft and send options for the active
+// session so switching sessions does not leak state across protocols.
+func (a *App) saveComposer() {
+	if a.current == "" {
+		return
+	}
+	a.composers[a.current] = composerState{
+		Text:       a.sendText,
+		Hex:        a.sendHex,
+		LineEnding: a.sendLineEnding,
+		Topic:      a.mqttTopic,
+		QoS:        a.mqttQoS,
+		Retain:     a.mqttRetain,
+	}
+}
+
+// restoreComposer loads the saved draft for one session, falling back to the
+// session's MQTT defaults on first selection.
+func (a *App) restoreComposer(id string, snapshot nettool.SessionSnapshot) {
+	state, ok := a.composers[id]
+	if !ok {
+		state = composerState{LineEnding: "LF", QoS: "0"}
+		if snapshot.Kind == nettool.KindMQTT {
+			state.Topic = snapshot.MQTT.PubTopic
+			state.QoS = strconv.Itoa(int(snapshot.MQTT.QoS))
+			state.Retain = snapshot.MQTT.Retain
+		}
+	}
+	a.sendText = state.Text
+	if a.sendArea != nil {
+		a.sendArea.SetValue(state.Text)
+	}
+	if a.mqttArea != nil {
+		a.mqttArea.SetValue(state.Text)
+	}
+	a.sendHex = state.Hex
+	a.sendHexCheck.SetValue(state.Hex)
+	a.sendLineEnding = state.LineEnding
+	a.lineSelect.SetValue(state.LineEnding)
+	a.mqttTopic = state.Topic
+	a.mqttTopicInput.SetValue(state.Topic)
+	a.mqttQoS = state.QoS
+	a.mqttQoSSelect.SetValue(state.QoS)
+	a.mqttRetain = state.Retain
+	a.mqttRetainCheck.SetValue(state.Retain)
 }
 
 // followLatest turns auto-scroll back on and jumps to the newest message.

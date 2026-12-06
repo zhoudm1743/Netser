@@ -20,6 +20,7 @@ func (a *App) restoreSessions() {
 // stays app-lifetime and is not persisted.
 func (a *App) persistSessions() {
 	settings := a.settings
+	settings.LastSession = a.current
 	settings.Sessions = make([]nettool.SessionConfig, 0, len(a.sessions))
 	for _, snapshot := range a.sessions {
 		settings.Sessions = append(settings.Sessions, nettool.SessionConfig{

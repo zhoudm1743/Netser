@@ -49,6 +49,7 @@ func (a *App) selectSession(id string) {
 	if id == "" {
 		return
 	}
+	a.saveComposer()
 	a.historyGen++
 	gen := a.historyGen
 	a.current = id
@@ -57,6 +58,7 @@ func (a *App) selectSession(id string) {
 	a.pendingLive = nil
 	a.loadingHistory = true
 	a.filterText = ""
+	a.appliedQuery = ""
 	a.filterDirection = "全部"
 	a.topicFilter = topicFilterAll
 	if a.searchInput != nil {
@@ -71,18 +73,10 @@ func (a *App) selectSession(id string) {
 	a.rebuildMessages()
 	a.updateSessionHeader()
 	a.updateButtons()
+	a.setStatus("就绪")
 	if snapshot, ok := a.findSnapshot(id); ok {
 		a.refreshMQTTControls(snapshot)
-		if snapshot.Kind == nettool.KindMQTT {
-			a.mqttTopic = snapshot.MQTT.PubTopic
-			a.mqttTopicInput.SetValue(a.mqttTopic)
-			a.mqttQoS = strconv.Itoa(int(snapshot.MQTT.QoS))
-			a.mqttQoSSelect.SetValue(a.mqttQoS)
-			a.mqttRetain = snapshot.MQTT.Retain
-			a.mqttRetainCheck.SetValue(a.mqttRetain)
-			a.sendLineEnding = "无换行"
-			a.lineSelect.SetValue("无换行")
-		}
+		a.restoreComposer(id, snapshot)
 	}
 
 	go func() {
@@ -136,6 +130,13 @@ func (a *App) updateButtons() {
 	if !ok {
 		a.connectBtn.SetText("连接")
 		a.connectBtn.SetEnabled(false)
+		if a.menuConnect != nil {
+			a.menuConnect.SetText("连接")
+			a.menuConnect.SetEnabled(false)
+		}
+		if a.menuSubscribe != nil {
+			a.menuSubscribe.SetEnabled(false)
+		}
 		a.deleteBtn.SetEnabled(false)
 		a.clearBtn.SetEnabled(false)
 		a.exportBtn.SetEnabled(false)
@@ -150,14 +151,29 @@ func (a *App) updateButtons() {
 	switch snapshot.Status {
 	case nettool.StatusConnected:
 		a.connectBtn.SetText("断开")
+		if a.menuConnect != nil {
+			a.menuConnect.SetText("断开")
+		}
 	case nettool.StatusListening:
 		a.connectBtn.SetText("停止监听")
+		if a.menuConnect != nil {
+			a.menuConnect.SetText("停止监听")
+		}
 	default:
 		a.connectBtn.SetText("连接")
+		if a.menuConnect != nil {
+			a.menuConnect.SetText("连接")
+		}
+	}
+	if a.menuConnect != nil {
+		a.menuConnect.SetEnabled(snapshot.Status != nettool.StatusConnecting)
 	}
 	canSend := snapshot.Status == nettool.StatusConnected
 	if snapshot.Kind == nettool.KindTCPServer || snapshot.Kind == nettool.KindUDPServer {
 		canSend = len(snapshot.Peers) > 0
+	}
+	if a.targetOffline {
+		canSend = false
 	}
 
 	a.connectBtn.SetEnabled(snapshot.Status != nettool.StatusConnecting)
@@ -168,6 +184,9 @@ func (a *App) updateButtons() {
 	a.historyBtn.SetEnabled(len(a.sendHistory) > 0)
 	a.latestBtn.SetEnabled(len(a.filtered) > 0)
 	a.peerSelect.SetEnabled(snapshot.Kind == nettool.KindTCPServer || snapshot.Kind == nettool.KindUDPServer)
+	if a.menuSubscribe != nil {
+		a.menuSubscribe.SetEnabled(snapshot.Kind == nettool.KindMQTT && snapshot.Status == nettool.StatusConnected)
+	}
 
 	selected := a.messageTable.Selected()
 	a.detailBtn.SetEnabled(selected >= 0 && selected < len(a.filtered))
@@ -186,9 +205,6 @@ func (a *App) onSessionSelect(index int) {
 func (a *App) onMessageSelect(index int) {
 	if a.updatingMessages {
 		return
-	}
-	if index >= 0 {
-		a.autoScrollCheck.SetValue(false)
 	}
 	a.detailBtn.SetEnabled(index >= 0 && index < len(a.filtered))
 }
@@ -220,7 +236,13 @@ func (a *App) connectCurrent() {
 			a.postNotify(err.Error(), ui.MessageError)
 			return
 		}
-		a.postStatus("已连接: " + snapshot.Name)
+		if snapshot.Kind == nettool.KindTCPServer {
+			a.postStatus(fmt.Sprintf("正在监听 :%d", snapshot.Port))
+		} else if snapshot.Kind == nettool.KindUDPServer {
+			a.postStatus(fmt.Sprintf("正在监听 UDP :%d", snapshot.UDP.LocalPort))
+		} else {
+			a.postStatus("已连接: " + snapshot.Name)
+		}
 	}()
 }
 
@@ -249,11 +271,19 @@ func (a *App) confirmRemove() {
 	}
 	name := snapshot.Name
 	id := snapshot.ID
-	a.showConfirm("删除会话", fmt.Sprintf("确定删除会话 %q？该会话的消息记录也会删除。", name), func() {
+	removeIndex := -1
+	for index, existing := range a.sessions {
+		if existing.ID == id {
+			removeIndex = index
+			break
+		}
+	}
+	a.showConfirm("删除会话", fmt.Sprintf("确定删除会话 %q？该会话的消息记录也会删除。", name), "删除会话", func() {
 		if err := a.svc.Remove(id); err != nil {
 			a.serviceError("删除失败", err)
 			return
 		}
+		delete(a.composers, id)
 		if a.current == id {
 			a.current = ""
 			a.messages = nil
@@ -263,6 +293,16 @@ func (a *App) confirmRemove() {
 			a.rebuildMessages()
 		}
 		a.refreshSessions()
+		if a.current == "" && len(a.sessions) > 0 {
+			next := removeIndex
+			if next >= len(a.sessions) {
+				next = len(a.sessions) - 1
+			}
+			if next < 0 {
+				next = 0
+			}
+			a.selectSession(a.sessions[next].ID)
+		}
 		a.setStatus("已删除会话: " + name)
 		if a.smoke == nil {
 			a.persistSessions()
@@ -280,7 +320,7 @@ func (a *App) clearMessages() {
 		a.setStatus("没有可清空的消息")
 		return
 	}
-	a.showConfirm("清空消息", "确定清空当前会话的所有消息？", func() {
+	a.showConfirm("清空消息", "确定清空当前会话的所有消息？", "清空消息", func() {
 		a.doClearMessages(snapshot.ID)
 	})
 }
@@ -302,6 +342,10 @@ func (a *App) sendMessage() {
 	snapshot, ok := a.currentSnapshot()
 	if !ok {
 		a.setStatus("请先选择一个会话")
+		return
+	}
+	if a.targetOffline {
+		a.setStatus("发送目标已断开，请重新选择")
 		return
 	}
 	canSend := snapshot.Status == nettool.StatusConnected
@@ -394,6 +438,29 @@ func (a *App) selectByID(id string) {
 	a.sessionTable.SetSelected(index)
 	a.updatingSessions = false
 	a.selectSession(id)
+}
+
+func (a *App) duplicateSession() {
+	snapshot, ok := a.currentSnapshot()
+	if !ok {
+		a.setStatus("请先选择一个会话")
+		return
+	}
+	cfg := nettool.SessionConfig{
+		Name:    snapshot.Name + " 副本",
+		Kind:    snapshot.Kind,
+		Host:    snapshot.Host,
+		Port:    snapshot.Port,
+		Timeout: snapshot.Timeout,
+		Serial:  snapshot.Serial,
+		UDP:     snapshot.UDP,
+		MQTT:    snapshot.MQTT,
+	}
+	if _, err := a.createSession(cfg); err != nil {
+		a.serviceError("复制会话失败", err)
+		return
+	}
+	a.setStatus("已复制会话: " + snapshot.Name)
 }
 
 func (a *App) createSession(cfg nettool.SessionConfig) (nettool.SessionSnapshot, error) {

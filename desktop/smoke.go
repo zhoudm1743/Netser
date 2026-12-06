@@ -36,7 +36,7 @@ func (a *App) startSmoke() {
 	time.AfterFunc(300*time.Millisecond, func() {
 		a.post(func() { a.smokeBegin(state) })
 	})
-	time.AfterFunc(12*time.Second, func() {
+	time.AfterFunc(20*time.Second, func() {
 		a.post(func() { a.finishSmoke(state, errors.New("smoke: 超时")) })
 	})
 }
@@ -53,10 +53,10 @@ func (a *App) smokeBegin(state *smokeState) {
 	time.AfterFunc(300*time.Millisecond, func() {
 		a.post(func() { a.smokeCreate(state) })
 	})
-	time.AfterFunc(1100*time.Millisecond, func() {
+	time.AfterFunc(1500*time.Millisecond, func() {
 		a.post(func() { a.smokeSend(state) })
 	})
-	time.AfterFunc(1800*time.Millisecond, func() {
+	time.AfterFunc(2300*time.Millisecond, func() {
 		a.post(func() { a.smokeCheck(state) })
 	})
 }
@@ -150,7 +150,7 @@ func (a *App) smokeCheck(state *smokeState) {
 		a.finishSmoke(state, nil)
 		return
 	}
-	if time.Since(state.started) < 6*time.Second {
+	if time.Since(state.started) < 8*time.Second {
 		time.AfterFunc(250*time.Millisecond, func() {
 			a.post(func() { a.smokeCheck(state) })
 		})

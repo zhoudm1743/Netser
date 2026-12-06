@@ -85,6 +85,7 @@ func (a *App) refreshPeerSelect(snapshot nettool.SessionSnapshot) {
 	if snapshot.Kind != nettool.KindTCPServer && snapshot.Kind != nettool.KindUDPServer {
 		a.targetLabel = "—"
 		a.sendTarget = ""
+		a.targetOffline = false
 		a.peerSelect.SetOptions("—")
 		a.peerSelect.SetValue("—")
 		a.peerSelect.SetEnabled(false)
@@ -95,26 +96,58 @@ func (a *App) refreshPeerSelect(snapshot nettool.SessionSnapshot) {
 	if snapshot.Kind == nettool.KindUDPServer {
 		defaultLabel = "自动选择"
 	}
-	options := make([]string, 0, len(snapshot.Peers)+1)
+	options := make([]string, 0, len(snapshot.Peers)+2)
 	options = append(options, defaultLabel)
 	for _, peer := range snapshot.Peers {
 		options = append(options, peer.Remote)
 	}
+
+	// A chosen peer that disappears must never silently fall back to
+	// broadcasting: keep it visible as offline and disable sending.
+	a.peerSelect.SetEnabled(true)
+	if a.targetOffline && a.sendTarget != "" && !containsOption(options, a.sendTarget) {
+		offline := a.sendTarget + "（已断开）"
+		a.peerSelect.SetOptions(append(options, offline)...)
+		a.targetLabel = a.sendTarget
+		a.peerSelect.SetValue(offline)
+		return
+	}
+	if a.targetOffline && containsOption(options, a.sendTarget) {
+		a.targetOffline = false
+		a.targetLabel = a.sendTarget
+		a.peerSelect.SetOptions(options...)
+		a.peerSelect.SetValue(a.sendTarget)
+		return
+	}
+
 	a.peerSelect.SetOptions(options...)
 	a.peerSelect.SetEnabled(true)
-
-	present := false
-	for _, option := range options {
-		if option == a.targetLabel {
-			present = true
-			break
+	if a.targetLabel == "" {
+		a.targetLabel = defaultLabel
+	}
+	if !containsOption(options, a.targetLabel) {
+		if a.sendTarget != "" {
+			a.targetOffline = true
+			offline := a.sendTarget + "（已断开）"
+			a.peerSelect.SetOptions(append(options, offline)...)
+			a.targetLabel = a.sendTarget
+			a.peerSelect.SetValue(offline)
+			a.setStatus("发送目标已断开，请重新选择")
+		} else {
+			a.targetLabel = defaultLabel
+			a.sendTarget = ""
+			a.peerSelect.SetValue(defaultLabel)
 		}
 	}
-	if !present {
-		a.targetLabel = defaultLabel
-		a.sendTarget = ""
-		a.peerSelect.SetValue(defaultLabel)
+}
+
+func containsOption(options []string, value string) bool {
+	for _, option := range options {
+		if option == value {
+			return true
+		}
 	}
+	return false
 }
 
 // refreshMQTTControls enables the MQTT publish controls only for MQTT

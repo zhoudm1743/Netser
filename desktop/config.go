@@ -9,9 +9,17 @@ import (
 )
 
 type config struct {
-	DarkMode bool                    `json:"darkMode"`
-	Sessions []nettool.SessionConfig `json:"sessions,omitempty"`
+	DarkMode     bool                    `json:"darkMode"`
+	MCPAddr      string                  `json:"mcpAddr,omitempty"`
+	MCPDisabled  bool                    `json:"mcpDisabled,omitempty"`
+	MCPToken     string                  `json:"mcpToken,omitempty"`
+	LastSession  string                  `json:"lastSession,omitempty"`
+	WindowWidth  int                     `json:"windowWidth,omitempty"`
+	WindowHeight int                     `json:"windowHeight,omitempty"`
+	Sessions     []nettool.SessionConfig `json:"sessions,omitempty"`
 }
+
+const defaultMCPAddr = "127.0.0.1:8756"
 
 func configPath() string {
 	base, err := os.UserConfigDir()
@@ -40,5 +48,7 @@ func saveConfig(cfg config) {
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(path, data, 0o644)
+	if err := os.WriteFile(path, data, 0o600); err == nil {
+		_ = os.Chmod(path, 0o600)
+	}
 }

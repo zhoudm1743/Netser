@@ -12,17 +12,29 @@ import (
 )
 
 func (a *App) exportMessages() {
+	a.exportMessagesWith(nil, "全部消息")
+}
+
+func (a *App) exportFiltered() {
+	if len(a.filtered) == 0 {
+		a.setStatus("没有可导出的筛选结果")
+		return
+	}
+	a.exportMessagesWith(append([]nettool.Message(nil), a.filtered...), "筛选结果")
+}
+
+func (a *App) exportMessagesWith(selected []nettool.Message, label string) {
 	snapshot, ok := a.currentSnapshot()
 	if !ok {
 		a.setStatus("请先选择一个会话")
 		return
 	}
-	if len(a.messages) == 0 {
+	if selected == nil && len(a.messages) == 0 {
 		a.setStatus("没有可导出的消息")
 		return
 	}
 
-	filename := fmt.Sprintf("netser-%s-%s.txt", sanitizeFilename(snapshot.Name), time.Now().Format("20060102-150405"))
+	filename := fmt.Sprintf("netser-%s-%s-%s.txt", sanitizeFilename(snapshot.Name), sanitizeFilename(label), time.Now().Format("20060102-150405"))
 	_, err := a.uiApp.SaveFile(ui.SaveFileOptions{
 		Title:       "导出消息",
 		CurrentName: filename,
@@ -42,16 +54,20 @@ func (a *App) exportMessages() {
 			return
 		}
 		go func() {
-			messages, err := a.svc.AllMessages(snapshot.ID)
-			if err != nil {
-				a.postNotify("导出失败: "+err.Error(), ui.MessageError)
-				return
+			messages := selected
+			if messages == nil {
+				var err error
+				messages, err = a.svc.AllMessages(snapshot.ID)
+				if err != nil {
+					a.postNotify("导出失败: "+err.Error(), ui.MessageError)
+					return
+				}
 			}
 			if err := writeExport(path, snapshot, messages); err != nil {
 				a.postNotify("导出失败: "+err.Error(), ui.MessageError)
 				return
 			}
-			a.postStatus("已导出: " + path)
+			a.postStatus(fmt.Sprintf("已导出%s: %s", label, path))
 		}()
 	})
 	if err != nil {

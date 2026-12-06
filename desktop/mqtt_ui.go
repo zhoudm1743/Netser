@@ -40,6 +40,7 @@ func (a *App) showSubscriptions() {
 		ID("subTable").
 		Widths(520, 0).
 		Sortable(false)
+	var unsubscribeBtn *ui.ButtonWidget
 
 	refresh := func() {
 		subs, err := a.svc.Subscriptions(id)
@@ -53,6 +54,12 @@ func (a *App) showSubscriptions() {
 		}
 		table.SetRows(rows)
 		table.SetSelected(-1)
+		if unsubscribeBtn != nil {
+			unsubscribeBtn.SetEnabled(false)
+		}
+		if len(rows) == 0 {
+			formStatus.SetText("暂无订阅；在上方输入主题并点击订阅")
+		}
 	}
 
 	refresh()
@@ -81,7 +88,11 @@ func (a *App) showSubscriptions() {
 		}()
 	})
 
-	unsubscribeBtn := ui.Button("取消订阅").Class("danger")
+	unsubscribeBtn = ui.Button("取消订阅").Class("danger")
+	unsubscribeBtn.SetEnabled(false)
+	table.OnSelect(func(index int) {
+		unsubscribeBtn.SetEnabled(index >= 0)
+	})
 	unsubscribeBtn.OnClick(func() {
 		index := table.Selected()
 		subs, err := a.svc.Subscriptions(id)
@@ -130,7 +141,6 @@ func (a *App) showSubscriptions() {
 		table,
 		ui.Row(
 			unsubscribeBtn,
-			ui.Spacer(),
 			closeBtn,
 		).Gap(8),
 		formStatus,

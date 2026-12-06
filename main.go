@@ -22,6 +22,8 @@ var iconPNG []byte
 
 func main() {
 	smoke := flag.Bool("smoke", false, "运行一次端到端 UI 冒烟测试后退出")
+	mcpAddr := flag.String("mcp-addr", "", "MCP 服务监听地址；留空使用配置，默认 127.0.0.1:8756")
+	mcpDisable := flag.Bool("mcp-disable", false, "禁用 MCP 服务")
 	flag.Parse()
 
 	closeLog, err := setupLogging()
@@ -49,7 +51,7 @@ func main() {
 	}
 	defer service.Close()
 
-	app := desktop.New(uiApp, service, icon)
+	app := desktop.New(uiApp, service, icon, *mcpAddr, *mcpDisable)
 	if err := app.Run(*smoke); err != nil {
 		log.Fatalf("运行失败: %v", err)
 	}

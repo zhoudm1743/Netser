@@ -97,7 +97,11 @@ func formatTimestamp(millis int64, show bool) string {
 	if !show || millis <= 0 {
 		return ""
 	}
-	return time.UnixMilli(millis).Format("15:04:05.000")
+	at := time.UnixMilli(millis)
+	if at.Format("2006-01-02") == time.Now().Format("2006-01-02") {
+		return at.Format("15:04:05.000")
+	}
+	return at.Format("01-02 15:04:05")
 }
 
 func formatPreview(message nettool.Message, hexDisplay bool, max int) string {
@@ -114,7 +118,7 @@ func formatPreview(message nettool.Message, hexDisplay bool, max int) string {
 // as line breaks while other control characters are escaped.
 func formatCellText(message nettool.Message, hexDisplay bool) string {
 	if message.IsHex || hexDisplay {
-		return truncateRunes(spacedHex(message.Data), 4000)
+		return truncateRunes(spacedHex(message.Data), 180)
 	}
 	var b strings.Builder
 	for _, r := range safeText(message.Data) {
@@ -133,7 +137,28 @@ func formatCellText(message nettool.Message, hexDisplay bool) string {
 			}
 		}
 	}
-	return truncateRunes(b.String(), 4000)
+	return compactCell(b.String(), 2, 180)
+}
+
+// compactCell keeps table rows scannable: at most maxLines and maxRunes,
+// with the full payload still available in the detail dialog.
+func compactCell(text string, maxLines, maxRunes int) string {
+	lines := strings.Split(text, "\n")
+	truncated := false
+	if len(lines) > maxLines {
+		lines = lines[:maxLines]
+		truncated = true
+	}
+	joined := strings.Join(lines, "\n")
+	runes := []rune(joined)
+	if len(runes) > maxRunes {
+		joined = string(runes[:maxRunes])
+		truncated = true
+	}
+	if truncated {
+		joined += "…"
+	}
+	return joined
 }
 
 func spacedHex(data []byte) string {

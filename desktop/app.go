@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/zhoudm1743/Netser/internal/mcpserver"
 	"github.com/zhoudm1743/Netser/internal/nettool"
 	"github.com/zhoudm1743/meltemi/ui"
 )
@@ -20,6 +22,16 @@ const (
 	flushInterval      = 80 * time.Millisecond
 )
 
+// composerState is the per-session draft and send options.
+type composerState struct {
+	Text       string
+	Hex        bool
+	LineEnding string
+	Topic      string
+	QoS        string
+	Retain     bool
+}
+
 // App owns all UI-thread state. Widgets and the session/message mirrors are
 // only touched from the UI thread; worker goroutines report back through
 // ui.Post.
@@ -27,6 +39,13 @@ type App struct {
 	uiApp *ui.App
 	svc   *nettool.Service
 	icon  image.Image
+
+	mcpMu       sync.Mutex
+	mcpServer   *mcpserver.Server
+	mcpAddr     string
+	mcpDisabled bool
+	mcpToken    string
+	mcpErr      string
 
 	win *ui.Window
 
@@ -43,6 +62,8 @@ type App struct {
 	sessionStatusLabel *ui.LabelWidget
 	messageCountLabel  *ui.LabelWidget
 	statusLabel        *ui.LabelWidget
+	droppedLabel       *ui.LabelWidget
+	mcpStatusLabel     *ui.LabelWidget
 	composerTitle      *ui.LabelWidget
 
 	sendArea *ui.TextAreaWidget
@@ -72,6 +93,8 @@ type App struct {
 	hexCheck        *ui.CheckboxWidget
 	darkCheck       *ui.CheckboxWidget
 
+	menuConnect   *ui.MenuItemModel
+	menuSubscribe *ui.MenuItemModel
 	menuAuto      *ui.MenuItemModel
 	menuTimestamp *ui.MenuItemModel
 	menuHex       *ui.MenuItemModel
@@ -96,7 +119,10 @@ type App struct {
 	hexDisplay      bool
 	darkMode        bool
 
-	layoutMode layoutMode
+	layoutMode    layoutMode
+	composers     map[string]composerState
+	appliedQuery  string
+	targetOffline bool
 
 	runtimeStylePath string
 	layoutHeight     int
@@ -119,12 +145,28 @@ type App struct {
 
 // New builds the UI state. The service and the meltemi app are owned by
 // main and outlive this App.
-func New(uiApp *ui.App, svc *nettool.Service, icon image.Image) *App {
+func New(uiApp *ui.App, svc *nettool.Service, icon image.Image, mcpAddr string, mcpDisabled bool) *App {
 	cfg := loadConfig()
+	addr := strings.TrimSpace(mcpAddr)
+	if addr == "" {
+		addr = strings.TrimSpace(cfg.MCPAddr)
+	}
+	if addr == "" {
+		addr = defaultMCPAddr
+	}
+	token := strings.TrimSpace(cfg.MCPToken)
+	if token == "" {
+		token = newMCPToken()
+		cfg.MCPToken = token
+		saveConfig(cfg)
+	}
 	return &App{
 		uiApp:           uiApp,
 		svc:             svc,
 		icon:            icon,
+		mcpAddr:         addr,
+		mcpDisabled:     mcpDisabled || cfg.MCPDisabled,
+		mcpToken:        token,
 		autoScroll:      true,
 		showTimestamp:   true,
 		sendLineEnding:  "LF",
@@ -135,6 +177,7 @@ func New(uiApp *ui.App, svc *nettool.Service, icon image.Image) *App {
 		layoutHeight:    320,
 		darkMode:        cfg.DarkMode,
 		settings:        cfg,
+		composers:       make(map[string]composerState),
 		stopCh:          make(chan struct{}),
 	}
 }
@@ -149,15 +192,18 @@ func (a *App) Run(smoke bool) error {
 	a.restoreSessions()
 	a.buildWindow()
 	a.refreshSessions()
+	a.selectInitialSession()
 	a.rebuildMessages()
 	a.startPump()
 	a.win.Show()
+	a.startMCP()
 
 	if smoke {
 		a.startSmoke()
 	}
 	runErr := a.uiApp.Run()
 	a.stopPump()
+	a.stopMCP()
 	if !smoke {
 		a.persistSessions()
 	}
@@ -167,12 +213,59 @@ func (a *App) Run(smoke bool) error {
 	return runErr
 }
 
+// pollSearch applies the search box as the user types. meltemi Input has no
+// change callback, so the UI thread polls its value.
+func (a *App) pollSearch() {
+	if a.searchInput == nil {
+		return
+	}
+	value := a.searchInput.Value()
+	if value == a.appliedQuery {
+		return
+	}
+	a.appliedQuery = value
+	a.filterText = value
+	a.applyFilter(false)
+}
+
+// selectInitialSession restores the last active session, or the first one,
+// so a restored workspace does not look empty.
+func (a *App) selectInitialSession() {
+	target := a.settings.LastSession
+	if target == "" && len(a.sessions) > 0 {
+		target = a.sessions[0].ID
+	}
+	if target != "" {
+		if _, ok := a.findSnapshot(target); ok {
+			a.selectByID(target)
+			return
+		}
+	}
+	if len(a.sessions) == 0 {
+		a.setStatus("就绪 · 新建一个会话开始调试")
+	} else {
+		a.setStatus("就绪 · 在左侧选择一个会话")
+	}
+}
+
 func (a *App) stopPump() {
 	a.stopOnce.Do(func() { close(a.stopCh) })
 }
 
 func (a *App) startPump() {
 	events := a.svc.Events()
+	go func() {
+		ticker := time.NewTicker(200 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-a.stopCh:
+				return
+			case <-ticker.C:
+				_ = a.uiApp.Post(func() { a.pollSearch() })
+			}
+		}
+	}()
 	go func() {
 		ticker := time.NewTicker(flushInterval)
 		defer ticker.Stop()
@@ -211,6 +304,15 @@ func (a *App) applyEvents(events []nettool.Event) {
 		switch event.Kind {
 		case nettool.EventStatus:
 			statusChanged = true
+		case nettool.EventCleared:
+			if event.SessionID == a.current {
+				a.historyGen++
+				a.loadingHistory = false
+				a.messages = nil
+				a.filtered = nil
+				a.pendingLive = nil
+				messagesChanged = true
+			}
 		case nettool.EventMessage:
 			if event.SessionID != a.current {
 				continue
@@ -226,8 +328,12 @@ func (a *App) applyEvents(events []nettool.Event) {
 			messagesChanged = true
 		case nettool.EventError:
 			if event.Err != nil {
-				log.Printf("会话 %s 存储消息失败: %v", event.SessionID, event.Err)
-				a.setStatus("存储消息失败: " + event.Err.Error())
+				if event.Context == "mqtt-lost" {
+					a.setStatus("MQTT 连接已断开: " + event.Err.Error())
+				} else {
+					log.Printf("会话 %s 存储消息失败: %v", event.SessionID, event.Err)
+					a.setStatus("存储消息失败: " + event.Err.Error())
+				}
 			}
 		}
 	}
@@ -245,7 +351,7 @@ func (a *App) setStatus(text string) {
 	if a.statusLabel == nil {
 		return
 	}
-	a.statusLabel.SetText(truncateRunes(text, 120))
+	a.statusLabel.SetText(truncateRunes(text, 90))
 }
 
 // notify shows a transient top-center message (meltemi 0.3 Message).

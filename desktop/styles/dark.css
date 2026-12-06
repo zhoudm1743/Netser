@@ -127,6 +127,20 @@ MenuBar {
     font-size: 13px;
 }
 
+#statusBar {
+    height: 22px;
+}
+
+#droppedLine {
+    color: #fbbf24;
+    font-size: 12px;
+}
+
+#mcpLine {
+    color: #9ca3af;
+    font-size: 12px;
+}
+
 #panelTitle {
     color: #f3f4f6;
     font-size: 15px;
@@ -177,7 +191,8 @@ MenuBar {
 #detailPanel,
 #aboutPanel,
 #historyPanel,
-#subscriptionPanel {
+#subscriptionPanel,
+#mcpPanel {
     background: #1f2937;
     border: 1px solid #374151;
     border-radius: 10px;
@@ -185,22 +200,32 @@ MenuBar {
 
 #sessionPanel {
     width: 440px;
-    height: 600px;
 }
 
 #confirmPanel {
     width: 460px;
-    height: 200px;
 }
 
 #detailPanel {
     width: 700px;
-    height: 500px;
 }
 
 #aboutPanel {
-    width: 420px;
+    width: 460px;
+}
+
+#mcpPanel {
+    width: 800px;
+}
+
+#mcpTools {
+    width: 740px;
     height: 220px;
+}
+
+.tokenArea {
+    width: 740px;
+    height: 46px;
 }
 
 Message {
@@ -236,12 +261,10 @@ List {
 
 #historyPanel {
     width: 680px;
-    height: 460px;
 }
 
 #subscriptionPanel {
     width: 760px;
-    height: 520px;
 }
 
 #historyList {
@@ -250,7 +273,6 @@ List {
 }
 
 MenuBar {
-    height: 32px;
     background: #1f2937;
     color: #e5e7eb;
 }

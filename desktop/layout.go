@@ -62,7 +62,6 @@ func (a *App) buildContent(mode layoutMode) ui.Component {
 
 	toolbar1 := ui.Row(
 		a.messageCountLabel,
-		a.statusLabel,
 		ui.Spacer(),
 		a.autoScrollCheck,
 		a.timestampCheck,
@@ -81,12 +80,20 @@ func (a *App) buildContent(mode layoutMode) ui.Component {
 	filterChildren = append(filterChildren, ui.Spacer(), a.exportBtn, a.clearBtn)
 	toolbar2 := ui.Row(filterChildren...).Gap(8).ID("messageFilterBar")
 
+	statusBar := ui.Row(
+		a.statusLabel,
+		ui.Spacer(),
+		a.droppedLabel,
+		a.mcpStatusLabel,
+	).Gap(12).ID("statusBar")
+
 	main := ui.Column(
 		header,
 		toolbar1,
 		toolbar2,
 		a.messageTable,
 		a.buildComposer(mode),
+		statusBar,
 	).Gap(8).ID("mainPanel")
 
 	return ui.Column(ui.Row(left, main).Gap(10)).Padding(10)
