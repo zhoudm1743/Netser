@@ -16,10 +16,11 @@ var lightCSS []byte
 var darkCSS []byte
 
 const (
-	defaultWindowHeight = 760
-	// menuBarHeight + root padding + fixed header/toolbars/composer/gaps.
-	// The spacer below the log absorbs any small rounding difference.
-	layoutChrome = 430
+	defaultWindowWidth  = 1180
+	defaultWindowHeight = 780
+	// menuBarHeight + root padding + fixed header/toolbars/composer/status/gaps.
+	// The spacer above the status bar absorbs any small rounding difference.
+	layoutChrome = 470
 	minLogHeight = 160
 )
 
@@ -36,7 +37,15 @@ func (a *App) prepareStyles() error {
 	}
 
 	a.runtimeStylePath = filepath.Join(dir, "runtime.css")
-	a.layoutHeight = layoutHeightFor(defaultWindowHeight)
+	width, height := defaultWindowWidth, defaultWindowHeight
+	if a.settings.WindowWidth >= 1040 {
+		width = a.settings.WindowWidth
+	}
+	if a.settings.WindowHeight >= 700 {
+		height = a.settings.WindowHeight
+	}
+	a.layoutWidth = width
+	a.layoutHeight = layoutHeightFor(height)
 	a.applyTheme(a.darkMode)
 	return nil
 }
@@ -49,16 +58,29 @@ func layoutHeightFor(windowHeight int) int {
 	return height
 }
 
+// statusTextWidth reserves room for the dropped counter and MCP address on
+// the right side of the footer.
+func statusTextWidth(windowWidth int) int {
+	width := windowWidth - 600
+	if width < 220 {
+		width = 220
+	}
+	if width > 900 {
+		width = 900
+	}
+	return width
+}
+
 // onWindowResize recomputes the message log height. meltemi has no flex
 // layout, so the log height is written into the runtime stylesheet and the
-// column spacer keeps the composer pinned to the bottom.
+// column spacer keeps the status bar pinned to the bottom.
 func (a *App) onWindowResize(width, height int) {
 	if a.layoutTimer != nil {
 		a.layoutTimer.Stop()
 	}
 	a.layoutTimer = time.AfterFunc(80*time.Millisecond, func() {
 		a.post(func() {
-			a.applyLayoutHeight(height)
+			a.applyLayoutSize(width, height)
 			a.settings.WindowWidth = width
 			a.settings.WindowHeight = height
 			saveConfig(a.settings)
@@ -66,12 +88,16 @@ func (a *App) onWindowResize(width, height int) {
 	})
 }
 
-func (a *App) applyLayoutHeight(windowHeight int) {
-	height := layoutHeightFor(windowHeight)
-	if height == a.layoutHeight {
+func (a *App) applyLayoutSize(width, height int) {
+	if width < 1040 {
+		width = 1040
+	}
+	newHeight := layoutHeightFor(height)
+	if width == a.layoutWidth && newHeight == a.layoutHeight {
 		return
 	}
-	a.layoutHeight = height
+	a.layoutWidth = width
+	a.layoutHeight = newHeight
 	a.applyTheme(a.darkMode)
 }
 
@@ -83,7 +109,10 @@ func (a *App) applyTheme(dark bool) {
 	if dark {
 		theme = darkCSS
 	}
-	css := fmt.Sprintf("%s\n#messageTable {\n    height: %dpx;\n}\n", theme, a.layoutHeight)
+	css := fmt.Sprintf(
+		"%s\n#messageTable {\n    height: %dpx;\n}\n#statusLine {\n    max-width: %dpx;\n}\n",
+		theme, a.layoutHeight, statusTextWidth(a.layoutWidth),
+	)
 	if err := os.WriteFile(a.runtimeStylePath, []byte(css), 0o644); err != nil {
 		log.Printf("写入布局样式失败: %v", err)
 		return

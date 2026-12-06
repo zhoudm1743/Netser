@@ -93,6 +93,7 @@ func (a *App) buildContent(mode layoutMode) ui.Component {
 		toolbar2,
 		a.messageTable,
 		a.buildComposer(mode),
+		ui.Spacer(),
 		statusBar,
 	).Gap(8).ID("mainPanel")
 

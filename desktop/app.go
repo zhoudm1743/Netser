@@ -127,14 +127,16 @@ type App struct {
 	hexDisplay      bool
 	darkMode        bool
 
-	layoutMode    layoutMode
+	layoutMode   layoutMode
+	layoutWidth  int
+	layoutHeight int
+	layoutTimer  *time.Timer
+
 	composers     map[string]composerState
 	appliedQuery  string
 	targetOffline bool
 
 	runtimeStylePath string
-	layoutHeight     int
-	layoutTimer      *time.Timer
 
 	settings config
 
@@ -190,7 +192,8 @@ func New(uiApp *ui.App, svc *nettool.Service, icon image.Image, mcpAddr string, 
 		topicFilter:       topicFilterAll,
 		targetLabel:       "默认连接",
 		mqttQoS:           "0",
-		layoutHeight:      320,
+		layoutHeight:      layoutHeightFor(defaultWindowHeight),
+		layoutWidth:       defaultWindowWidth,
 		darkMode:          cfg.DarkMode,
 		settings:          cfg,
 		composers:         make(map[string]composerState),
@@ -428,7 +431,33 @@ func (a *App) setStatus(text string) {
 	if a.statusLabel == nil {
 		return
 	}
-	a.statusLabel.SetText(truncateRunes(text, 90))
+	a.statusLabel.SetText(truncateStatusText(text, statusTextWidth(a.layoutWidth)))
+}
+
+// truncateStatusText keeps the footer on one line by estimated pixel width.
+// The full text still reaches the log; this only caps the visible summary.
+func truncateStatusText(text string, maxWidth int) string {
+	if maxWidth <= 0 {
+		maxWidth = 600
+	}
+	limit := float64(maxWidth) - 14
+	used := 0.0
+	for index, r := range text {
+		width := 7.0
+		switch {
+		case r >= 0x1F000:
+			width = 15
+		case r >= 0x2E80:
+			width = 13
+		case r > 0x7F:
+			width = 12
+		}
+		if used+width > limit {
+			return text[:index] + "…"
+		}
+		used += width
+	}
+	return text
 }
 
 // notify shows a transient top-center message (meltemi 0.3 Message).
