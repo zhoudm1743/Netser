@@ -1,53 +1,83 @@
 package main
 
 import (
-	"embed"
+	"bytes"
+	_ "embed"
+	"flag"
+	"image"
+	"image/png"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"runtime"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/linux"
-	"github.com/wailsapp/wails/v2/pkg/options/mac"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	"github.com/zhoudm1743/Netser/desktop"
+	"github.com/zhoudm1743/Netser/internal/nettool"
+	"github.com/zhoudm1743/meltemi/ui"
 )
 
-//go:embed all:frontend/dist
-var assets embed.FS
+//go:embed build/appicon.png
+var iconPNG []byte
 
 func main() {
-	// Create an instance of the app structure
-	app := NewApp()
+	smoke := flag.Bool("smoke", false, "运行一次端到端 UI 冒烟测试后退出")
+	flag.Parse()
 
-	// Create application with options
-	err := wails.Run(&options.App{
-		Title:  "Netser",
-		Width:  1024,
-		Height: 768,
-		AssetServer: &assetserver.Options{
-			Assets: assets,
-		},
-		BackgroundColour: &options.RGBA{R: 240, G: 240, B: 240, A: 150},
-		OnStartup:        app.startup,
-		OnShutdown:       app.shutdown,
-		Bind: []interface{}{
-			app,
-		},
-		Frameless: true,
-		Windows: &windows.Options{
-			WebviewIsTransparent: true,
-			WindowIsTranslucent:  true,
-			BackdropType:         windows.Acrylic,
-		},
-		Linux: &linux.Options{
-			WindowIsTranslucent: true,
-			WebviewGpuPolicy:    linux.WebviewGpuPolicyOnDemand,
-		},
-		Mac: &mac.Options{
-			WebviewIsTransparent: true,
-		},
-	})
-
+	closeLog, err := setupLogging()
 	if err != nil {
-		println("Error:", err.Error())
+		log.Printf("日志初始化失败: %v", err)
+	} else {
+		defer closeLog()
 	}
+
+	icon, err := decodeIcon()
+	if err != nil {
+		log.Fatalf("加载图标失败: %v", err)
+	}
+
+	uiApp := ui.New()
+	if runtime.GOOS == "linux" && os.Getenv("NETSER_DISABLE_IME") == "" {
+		if err := uiApp.EnableIME(); err != nil {
+			log.Printf("启用输入法失败: %v", err)
+		}
+	}
+
+	service, err := nettool.New()
+	if err != nil {
+		log.Fatalf("初始化网络服务失败: %v", err)
+	}
+	defer service.Close()
+
+	app := desktop.New(uiApp, service, icon)
+	if err := app.Run(*smoke); err != nil {
+		log.Fatalf("运行失败: %v", err)
+	}
+}
+
+func decodeIcon() (image.Image, error) {
+	return png.Decode(bytes.NewReader(iconPNG))
+}
+
+func setupLogging() (func(), error) {
+	base, err := os.UserCacheDir()
+	if err != nil || base == "" {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, "Netser", "logs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+
+	path := filepath.Join(dir, "netser.log")
+	if info, err := os.Stat(path); err == nil && info.Size() > 5<<20 {
+		_ = os.Remove(path)
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	log.SetOutput(io.MultiWriter(os.Stderr, file))
+	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
+	return func() { file.Close() }, nil
 }

@@ -1,0 +1,329 @@
+Main {
+    background: #111827;
+    color: #e5e7eb;
+    font-size: 14px;
+}
+
+Label {
+    color: #e5e7eb;
+    font-size: 14px;
+}
+
+Button {
+    background: #374151;
+    color: #f3f4f6;
+    border: 1px solid #4b5563;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 14px;
+}
+
+Button:hover {
+    background: #4b5563;
+    border: 1px solid #6b7280;
+}
+
+Button:disabled {
+    background: #1f2937;
+    color: #6b7280;
+    border: 1px solid #374151;
+}
+
+.primary {
+    background: #2563eb;
+    color: #ffffff;
+    border: 1px solid #1d4ed8;
+}
+
+.primary:hover {
+    background: #1d4ed8;
+    border: 1px solid #1e3fae;
+}
+
+.danger {
+    background: #dc2626;
+    color: #ffffff;
+    border: 1px solid #b91c1c;
+}
+
+.danger:hover {
+    background: #b91c1c;
+    border: 1px solid #991b1b;
+}
+
+Input,
+Select,
+TextArea {
+    background: #0f172a;
+    color: #f3f4f6;
+    border: 1px solid #4b5563;
+    border-radius: 6px;
+    font-size: 14px;
+}
+
+Input {
+    height: 34px;
+    padding: 6px 10px;
+}
+
+Select {
+    height: 34px;
+}
+
+TextArea {
+    padding: 8px;
+}
+
+Checkbox {
+    color: #e5e7eb;
+    font-size: 14px;
+}
+
+Table {
+    background: #e5e7eb;
+    color: #111827;
+    border: 1px solid #4b5563;
+    border-radius: 8px;
+    font-size: 13px;
+}
+
+MenuBar {
+    background: #1f2937;
+    color: #e5e7eb;
+}
+
+#sessionTable {
+    width: 360px;
+    height: 10000px;
+}
+
+#messageTable {
+    width: 10000px;
+}
+
+#sendArea {
+    width: 10000px;
+    height: 86px;
+}
+
+#sessionName {
+    color: #f9fafb;
+    font-size: 16px;
+}
+
+#sessionMeta {
+    color: #9ca3af;
+    font-size: 13px;
+}
+
+#sessionStatus {
+    color: #9ca3af;
+    font-size: 13px;
+}
+
+#messageCount {
+    color: #9ca3af;
+    font-size: 13px;
+}
+
+#statusLine {
+    color: #9ca3af;
+    font-size: 13px;
+}
+
+#panelTitle {
+    color: #f3f4f6;
+    font-size: 15px;
+}
+
+.field {
+    width: 380px;
+}
+
+.fieldNarrow {
+    width: 120px;
+}
+
+.fieldLabel {
+    color: #9ca3af;
+    font-size: 13px;
+}
+
+.formStatus {
+    color: #f87171;
+    font-size: 13px;
+}
+
+.modalTitle {
+    color: #f9fafb;
+    font-size: 16px;
+}
+
+.detailArea {
+    width: 640px;
+    height: 360px;
+}
+
+#sessionPanel,
+#confirmPanel,
+#detailPanel,
+#aboutPanel,
+#historyPanel,
+#subscriptionPanel {
+    background: #1f2937;
+    border: 1px solid #374151;
+    border-radius: 10px;
+}
+
+#sessionPanel {
+    width: 440px;
+    height: 600px;
+}
+
+#confirmPanel {
+    width: 460px;
+    height: 200px;
+}
+
+#detailPanel {
+    width: 700px;
+    height: 500px;
+}
+
+#aboutPanel {
+    width: 420px;
+    height: 220px;
+}
+
+Message {
+    border-radius: 8px;
+    font-size: 14px;
+}
+
+Button:focus,
+Input:focus,
+Select:focus,
+TextArea:focus,
+Table:focus,
+Checkbox:focus {
+    border: 2px solid #60a5fa;
+}
+
+List {
+    background: #0f172a;
+    color: #e5e7eb;
+    border: 1px solid #374151;
+    border-radius: 8px;
+    font-size: 13px;
+}
+
+.lineEnding {
+    width: 110px;
+}
+
+.hint {
+    color: #9ca3af;
+    font-size: 12px;
+}
+
+#historyPanel {
+    width: 680px;
+    height: 460px;
+}
+
+#subscriptionPanel {
+    width: 760px;
+    height: 520px;
+}
+
+#historyList {
+    width: 620px;
+    height: 320px;
+}
+
+MenuBar {
+    height: 32px;
+    background: #1f2937;
+    color: #e5e7eb;
+}
+
+Button {
+    height: 34px;
+}
+
+#sessionTable {
+    width: 280px;
+    height: 10000px;
+}
+
+#messageTable {
+    width: 10000px;
+}
+
+#sendArea,
+#mqttArea {
+    width: 10000px;
+    height: 90px;
+}
+
+#composerPanel {
+    width: 10000px;
+    height: 236px;
+    background: #111827;
+    border: 1px solid #374151;
+    border-radius: 10px;
+}
+
+#composerTitle {
+    color: #f9fafb;
+    font-size: 15px;
+}
+
+Table {
+    background: #0f172a;
+    color: #e5e7eb;
+    border: 1px solid #374151;
+    header-background: #1f2937;
+    header-color: #f9fafb;
+}
+
+.searchInput {
+    width: 180px;
+}
+
+.directionSelect {
+    width: 90px;
+}
+
+.peerSelect {
+    width: 150px;
+}
+
+.lineEnding {
+    width: 100px;
+}
+
+.fieldHalf {
+    width: 180px;
+}
+
+.fieldSmall {
+    width: 110px;
+}
+
+.mqttTopic {
+    width: 300px;
+}
+
+.qosSelect {
+    width: 64px;
+}
+
+.topicSelect {
+    width: 140px;
+}
+
+#subTable {
+    width: 700px;
+    height: 300px;
+}

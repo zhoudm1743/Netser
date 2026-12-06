@@ -1,195 +1,124 @@
 # Netser 构建指南
 
-## 本地构建
+Netser 现在是纯 Go 原生应用，依赖 meltemi（GLFW + OpenGL 自绘），构建时需要 cgo 和 C 编译器。
 
-### Linux/macOS
+## 环境要求
 
-**快速构建（仅当前平台）：**
+- Go 1.26+
+- `CGO_ENABLED=1`
+- C 编译器
+- OpenGL 3.3 兼容驱动
+
+Linux 额外依赖：
+
 ```bash
-chmod +x build-local.sh
-./build-local.sh
+sudo apt install build-essential pkg-config xorg-dev libgl1-mesa-dev libdbus-1-dev
 ```
 
-**跨平台构建（需要额外工具链）：**
+Windows 额外依赖：
+
+- MinGW-w64 gcc（POSIX 线程、UCRT 版本）在 `PATH` 中
+- `CGO_ENABLED=1`
+
+## 本地构建
+
+### Linux
+
 ```bash
-chmod +x build-release.sh
-./build-release.sh
+./build-local.sh
+./dist/netser
+```
+
+等价命令：
+
+```bash
+CGO_ENABLED=1 go build -trimpath -ldflags "-s -w" -o dist/netser .
 ```
 
 ### Windows
 
-**快速构建（仅当前平台）：**
-```cmd
-wails build
+在 Windows 终端运行：
+
+```bat
+build-windows.bat
+dist\netser.exe
 ```
 
-**跨平台构建：**
-```cmd
-build-release.bat
-```
+脚本会带上 `-H=windowsgui`，避免启动时弹出控制台窗口；日志写入用户缓存目录。
 
-## GitHub Actions 自动构建
+### 从 Linux 交叉编译 Windows
 
-### 触发方式
-
-#### 方式 1：创建版本标签（推荐）
+安装 MinGW-w64 后：
 
 ```bash
-# 创建标签
-git tag -a v1.0.1 -m "Release v1.0.1"
-
-# 推送标签（触发自动构建）
-git push origin v1.0.1
+./build-windows.sh
 ```
 
-#### 方式 2：手动触发
+### 运行自检
 
-1. 进入 GitHub 仓库页面
-2. 点击 **Actions** 标签
-3. 选择 **Release Build** 工作流
-4. 点击 **Run workflow** 按钮
-5. 选择分支，点击 **Run workflow**
+```bash
+DISPLAY=:0 ./dist/netser --smoke
+```
 
-### 构建产物
+`--smoke` 会启动本地 TCP 回显服务，创建并连接一个客户端会话，发送 `ping`，确认收到回显后退出。成功时输出 `SMOKE PASS` 并返回 0。
 
-构建完成后，自动构建会生成以下文件：
+Linux 自动化环境可设置 `NETSER_DISABLE_IME=1` 跳过 meltemi 的 XIM 初始化。
 
-**Windows:**
-- `netser-windows-amd64.exe.zip`
-- `netser-windows-arm64.exe.zip`
+## GitHub Actions 发布
 
-**Linux:**
+工作流：`.github/workflows/release.yml`
+
+触发方式：
+
+- 推送 `v*` 标签
+- 在 Actions 页面手动触发 `Release Build`
+
+产物：
+
 - `netser-linux-amd64.tar.gz`
-- `netser-linux-arm64.tar.gz`
+- `netser-windows-amd64.zip`
 
-**macOS:**
-- `Netser.app.zip` (Universal - 支持 Intel 和 Apple Silicon)
+工作流会：
 
-### 自动发布
+1. Linux 安装 X11/OpenGL/DBus 开发库
+2. Windows 通过 MSYS2 安装 MinGW-w64
+3. 运行 `go vet ./...`
+4. 构建并打包
+5. 标签触发时创建 GitHub Release 并上传产物
 
-如果是通过标签触发的构建，GitHub Actions 会自动：
+macOS 已不在支持范围内：meltemi 当前没有 macOS 后端。
 
-1. ✅ 构建所有平台的版本
-2. ✅ 创建 GitHub Release
-3. ✅ 上传所有构建产物
-4. ✅ 生成 Release Notes
+## 版本号
 
-你只需要访问：`https://github.com/zhoudm1743/Netser/releases` 就能看到发布包。
+当前版本常量在 `desktop/app.go` 的 `Version`，窗口标题和关于对话框都会读取它。发布时：
 
-## 版本号管理
+1. 修改 `desktop/app.go` 的 `Version`
+2. 可选修改 `README.md` 中的说明
+3. 提交并创建标签：
 
-需要更新版本号时，修改以下文件：
-
-1. `build-release.sh` - 第 29 行
-2. `build-release.bat` - 第 11 行
-3. `build-local.sh` - 第 11 行
-4. `frontend/package.json` - version 字段
-
-建议使用语义化版本号：
-- `v1.0.0` - 主版本.次版本.修订号
-- `v1.0.1` - Bug 修复
-- `v1.1.0` - 新功能
-- `v2.0.0` - 重大更新
-
-## 构建要求
-
-### 本地环境
-
-- Go 1.21+
-- Node.js 18+
-- Wails CLI v2.11.0+
-
-**Linux 额外依赖：**
 ```bash
-sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev
+git tag -a v1.0.2 -m "Release v1.0.2"
+git push origin v1.0.2
 ```
-
-**macOS 额外依赖：**
-```bash
-xcode-select --install
-```
-
-### GitHub Actions
-
-无需任何配置，GitHub 会自动提供所需的构建环境。
 
 ## 常见问题
 
-### 1. 交叉编译失败
+### `cgo: C compiler not found`
 
-**问题：** 在 Linux x86_64 上构建 ARM64 版本失败
+确认 `CGO_ENABLED=1`，并安装 gcc/clang。Windows 需要 MinGW-w64。
 
-**解决：**
-- 本地只构建当前平台：使用 `build-local.sh`
-- 需要多平台：使用 GitHub Actions 自动构建
+### Linux 编译缺少头文件
 
-### 2. 前端依赖安装失败
+安装 `xorg-dev libgl1-mesa-dev libdbus-1-dev`；不同发行版包名略有差异。
 
-**问题：** npm install 失败
+### `go: module github.com/zhoudm1743/meltemi ... requires go >= 1.26`
 
-**解决：**
-```bash
-cd frontend
-rm -rf node_modules package-lock.json
-npm install
-```
+升级 Go 到 1.26 或更高版本；项目 `go.mod` 已声明 `go 1.26.0`。
 
-### 3. Wails 命令找不到
+### 无法创建窗口
 
-**问题：** `wails: command not found`
+meltemi 使用 GLFW + OpenGL。确认有可用的 X11 显示（`DISPLAY`）和 OpenGL 3.3 驱动；Windows 需要可用的显卡驱动。
 
-**解决：**
-```bash
-# 安装 Wails
-go install github.com/wailsapp/wails/v2/cmd/wails@latest
+### Windows 运行时没有日志
 
-# 添加到 PATH（添加到 ~/.bashrc 或 ~/.zshrc）
-export PATH=$PATH:$HOME/go/bin
-```
-
-## 快速开始
-
-```bash
-# 1. 克隆仓库
-git clone git@github.com:zhoudm1743/Netser.git
-cd Netser
-
-# 2. 安装依赖
-cd frontend && npm install && cd ..
-
-# 3. 本地开发
-wails dev
-
-# 4. 本地构建
-./build-local.sh
-
-# 5. 发布版本
-git tag v1.0.1
-git push origin v1.0.1
-# 然后访问 GitHub Releases 下载构建产物
-```
-
-## 发布流程
-
-1. **更新版本号** - 修改上述 4 个文件
-2. **测试构建** - 运行 `./build-local.sh` 确保能正常构建
-3. **提交代码** - `git add . && git commit -m "版本更新"`
-4. **创建标签** - `git tag -a v1.0.1 -m "Release v1.0.1"`
-5. **推送标签** - `git push origin v1.0.1`
-6. **等待构建** - 访问 GitHub Actions 查看进度（约 10-15 分钟）
-7. **验证发布** - 访问 Releases 页面确认所有文件已上传
-
-## 技术栈
-
-- **框架:** Wails v2
-- **后端:** Go 1.21+
-- **前端:** Vue 3 + Vite + Element Plus
-- **状态管理:** Pinia
-- **样式:** SCSS
-- **构建:** Wails CLI + GitHub Actions
-
----
-
-更多信息请参考：
-- Wails 文档: https://wails.io
-- GitHub Actions 文档: https://docs.github.com/actions
+发布构建使用 `-H=windowsgui`，控制台不可见。查看 `%LocalAppData%\Netser\logs\netser.log`。
