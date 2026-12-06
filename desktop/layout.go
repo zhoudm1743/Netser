@@ -14,6 +14,7 @@ const (
 	layoutNone layoutMode = iota
 	layoutGeneric
 	layoutServer
+	layoutUDP
 	layoutMQTT
 )
 
@@ -23,6 +24,8 @@ func layoutModeFor(kind nettool.Kind) layoutMode {
 		return layoutMQTT
 	case nettool.KindTCPServer:
 		return layoutServer
+	case nettool.KindUDPServer:
+		return layoutUDP
 	default:
 		return layoutGeneric
 	}
@@ -51,7 +54,7 @@ func (a *App) buildContent(mode layoutMode) ui.Component {
 	).Gap(8).ID("sessionSidebar")
 
 	headerChildren := []ui.Component{a.nameLabel, a.metaLabel, a.sessionStatusLabel}
-	if mode == layoutServer {
+	if mode == layoutServer || mode == layoutUDP {
 		headerChildren = append(headerChildren, a.peerSelect)
 	}
 	headerChildren = append(headerChildren, ui.Spacer(), a.connectBtn, a.darkCheck)

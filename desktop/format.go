@@ -17,6 +17,10 @@ func kindLabel(kind nettool.Kind) string {
 		return "TCP 客户端"
 	case nettool.KindTCPServer:
 		return "TCP 服务端"
+	case nettool.KindUDPClient:
+		return "UDP 客户端"
+	case nettool.KindUDPServer:
+		return "UDP 服务端"
 	case nettool.KindSerial:
 		return "串口"
 	case nettool.KindMQTT:
@@ -50,7 +54,7 @@ func directionLabel(direction nettool.Direction) string {
 
 func sessionStatusText(snapshot nettool.SessionSnapshot) string {
 	label := statusLabel(snapshot.Status)
-	if snapshot.Kind == nettool.KindTCPServer && len(snapshot.Peers) > 0 {
+	if (snapshot.Kind == nettool.KindTCPServer || snapshot.Kind == nettool.KindUDPServer) && len(snapshot.Peers) > 0 {
 		label += fmt.Sprintf(" (%d)", len(snapshot.Peers))
 	}
 	return label
@@ -72,6 +76,10 @@ func sessionAddress(snapshot nettool.SessionSnapshot) string {
 		return net.JoinHostPort(snapshot.Host, strconv.Itoa(snapshot.Port))
 	case nettool.KindTCPServer:
 		return "监听 :" + strconv.Itoa(snapshot.Port)
+	case nettool.KindUDPClient:
+		return "udp://" + net.JoinHostPort(snapshot.UDP.RemoteHost, strconv.Itoa(snapshot.UDP.RemotePort))
+	case nettool.KindUDPServer:
+		return "监听 udp :" + strconv.Itoa(snapshot.UDP.LocalPort)
 	case nettool.KindSerial:
 		return fmt.Sprintf("%s @ %d", snapshot.Serial.Port, snapshot.Serial.BaudRate)
 	case nettool.KindMQTT:

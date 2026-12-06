@@ -29,6 +29,7 @@ func (a *App) persistSessions() {
 			Port:    snapshot.Port,
 			Timeout: snapshot.Timeout,
 			Serial:  snapshot.Serial,
+			UDP:     snapshot.UDP,
 			MQTT:    snapshot.MQTT,
 		})
 	}

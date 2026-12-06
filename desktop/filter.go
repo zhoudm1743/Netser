@@ -82,7 +82,7 @@ func (a *App) refreshPeerSelect(snapshot nettool.SessionSnapshot) {
 	if a.peerSelect == nil {
 		return
 	}
-	if snapshot.Kind != nettool.KindTCPServer {
+	if snapshot.Kind != nettool.KindTCPServer && snapshot.Kind != nettool.KindUDPServer {
 		a.targetLabel = "—"
 		a.sendTarget = ""
 		a.peerSelect.SetOptions("—")
@@ -91,8 +91,12 @@ func (a *App) refreshPeerSelect(snapshot nettool.SessionSnapshot) {
 		return
 	}
 
+	defaultLabel := "全部客户端"
+	if snapshot.Kind == nettool.KindUDPServer {
+		defaultLabel = "自动选择"
+	}
 	options := make([]string, 0, len(snapshot.Peers)+1)
-	options = append(options, "全部客户端")
+	options = append(options, defaultLabel)
 	for _, peer := range snapshot.Peers {
 		options = append(options, peer.Remote)
 	}
@@ -107,9 +111,9 @@ func (a *App) refreshPeerSelect(snapshot nettool.SessionSnapshot) {
 		}
 	}
 	if !present {
-		a.targetLabel = "全部客户端"
+		a.targetLabel = defaultLabel
 		a.sendTarget = ""
-		a.peerSelect.SetValue("全部客户端")
+		a.peerSelect.SetValue(defaultLabel)
 	}
 }
 
@@ -130,7 +134,7 @@ func (a *App) refreshMQTTControls(snapshot nettool.SessionSnapshot) {
 		a.topicSelect.SetEnabled(isMQTT)
 	}
 	if a.peerSelect != nil {
-		a.peerSelect.SetEnabled(snapshot.Kind == nettool.KindTCPServer)
+		a.peerSelect.SetEnabled(snapshot.Kind == nettool.KindTCPServer || snapshot.Kind == nettool.KindUDPServer)
 	}
 }
 

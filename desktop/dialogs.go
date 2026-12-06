@@ -29,13 +29,17 @@ func (a *App) presentModal(modal *ui.ModalWidget) {
 }
 
 type sessionForm struct {
-	tab int
+	kind string
 
 	name       string
 	host       string
 	clientPort string
 	serverPort string
 	timeout    string
+
+	udpLocalPort  string
+	udpRemoteHost string
+	udpRemotePort string
 
 	serialPort string
 	baudRate   string
@@ -55,23 +59,57 @@ type sessionForm struct {
 	mqttCleanSession bool
 }
 
+const (
+	sessionKindTCPClient = "TCP 客户端"
+	sessionKindTCPServer = "TCP 服务端"
+	sessionKindUDPClient = "UDP 客户端"
+	sessionKindUDPServer = "UDP 服务端"
+	sessionKindSerial    = "串口"
+	sessionKindMQTT      = "MQTT"
+)
+
 func (a *App) showNewSession() {
+	a.showNewSessionFor(sessionKindTCPClient, "")
+}
+
+// reopenNewSession waits for the previous modal teardown, then opens the
+// form for the newly selected kind.
+func (a *App) reopenNewSession(kind, name string, tries int) {
+	if a.modal == nil {
+		a.showNewSessionFor(kind, name)
+		return
+	}
+	if tries <= 0 {
+		a.setStatus("切换会话类型失败，请重新打开新建会话")
+		return
+	}
+	time.AfterFunc(30*time.Millisecond, func() {
+		a.post(func() { a.reopenNewSession(kind, name, tries-1) })
+	})
+}
+
+// showNewSessionFor builds the create dialog for one session kind. Changing
+// the kind select reopens the dialog with the chosen form and keeps the
+// entered name.
+func (a *App) showNewSessionFor(kind, name string) {
 	if a.modal != nil {
 		a.setStatus("请先关闭当前对话框")
 		return
 	}
 
-	name := ""
 	host := "127.0.0.1"
 	clientPort := "8080"
 	serverPort := "8080"
 	timeout := "5"
+	udpLocalPort := "0"
+	udpRemoteHost := "127.0.0.1"
+	udpRemotePort := "8080"
+
 	serialPort := ""
 	baudRate := "9600"
 	dataBits := "8"
 	stopBits := "1"
 	parity := "无校验"
-	tab := 0
 
 	mqttBroker := ""
 	mqttPort := "1883"
@@ -84,77 +122,124 @@ func (a *App) showNewSession() {
 	mqttSkipVerify := false
 	mqttCleanSession := true
 
-	ports, err := a.svc.SerialPorts()
-	if err != nil || len(ports) == 0 {
-		ports = []string{"(未检测到串口)"}
-	}
-
 	nameInput := ui.Input(&name).Class("field").Placeholder("例如：调试板 A")
-	hostInput := ui.Input(&host).Class("field").Placeholder("127.0.0.1")
-	clientPortInput := ui.Input(&clientPort).Class("field").Placeholder("8080")
-	serverPortInput := ui.Input(&serverPort).Class("field").Placeholder("8080")
-	timeoutInput := ui.Input(&timeout).Class("field").Placeholder("5")
-	serialInput := ui.Select(&serialPort, ports...).Class("field").Placeholder("选择串口")
-	baudSelect := ui.Select(&baudRate, "4800", "9600", "19200", "38400", "57600", "115200").Class("field")
-	dataSelect := ui.Select(&dataBits, "5", "6", "7", "8").Class("fieldNarrow")
-	stopSelect := ui.Select(&stopBits, "1", "1.5", "2").Class("fieldNarrow")
-	paritySelect := ui.Select(&parity, "无校验", "奇校验", "偶校验").Class("fieldNarrow")
-
-	mqttBrokerInput := ui.Input(&mqttBroker).Class("fieldHalf").Placeholder("mqtt.example.com")
-	mqttPortInput := ui.Input(&mqttPort).Class("fieldSmall").Placeholder("1883")
-	mqttClientInput := ui.Input(&mqttClientID).Class("field").Placeholder("留空自动生成")
-	mqttUserInput := ui.Input(&mqttUsername).Class("fieldHalf").Placeholder("用户名")
-	mqttPassInput := ui.Password(&mqttPassword).Class("fieldHalf").Placeholder("密码")
-	mqttTopicsInput := ui.Input(&mqttTopics).Class("field").Placeholder("topic/a, topic/b/#")
-	mqttPubInput := ui.Input(&mqttPubTopic).Class("field").Placeholder("topic/test")
-	tlsCheck := ui.Checkbox("TLS", &mqttTLS).OnChange(func(value bool) {
-		if value && mqttPort == "1883" {
-			mqttPort = "8883"
-			mqttPortInput.SetValue(mqttPort)
-		} else if !value && mqttPort == "8883" {
-			mqttPort = "1883"
-			mqttPortInput.SetValue(mqttPort)
-		}
-	})
-
-	tcpClientPage := ui.Column(
-		field("主机地址", hostInput),
-		field("端口", clientPortInput),
-		field("超时时间(秒)", timeoutInput),
-	).Gap(8)
-	tcpServerPage := ui.Column(
-		field("监听端口", serverPortInput),
-	).Gap(8)
-	serialPage := ui.Column(
-		field("串口", serialInput),
-		field("波特率", baudSelect),
-		ui.Row(
-			field("数据位", dataSelect),
-			field("停止位", stopSelect),
-			field("校验位", paritySelect),
-		).Gap(8),
-	).Gap(8)
-	mqttPage := ui.Column(
-		ui.Row(
-			field("Broker", mqttBrokerInput),
-			field("端口", mqttPortInput),
-		).Gap(8),
-		field("Client ID", mqttClientInput),
-		ui.Row(
-			field("用户名", mqttUserInput),
-			field("密码", mqttPassInput),
-		).Gap(8),
-		field("订阅主题（逗号分隔）", mqttTopicsInput),
-		field("默认发布主题", mqttPubInput),
-		ui.Row(
-			tlsCheck,
-			ui.Checkbox("跳过证书校验", &mqttSkipVerify),
-			ui.Checkbox("Clean Session", &mqttCleanSession),
-		).Gap(10),
-	).Gap(8)
+	kindSelect := ui.Select(&kind,
+		sessionKindTCPClient,
+		sessionKindTCPServer,
+		sessionKindUDPClient,
+		sessionKindUDPServer,
+		sessionKindSerial,
+		sessionKindMQTT,
+	).Class("field")
 
 	formStatus := ui.Label("").Class("formStatus")
 	var modal *ui.ModalWidget
+	kindSelect.OnChange(func(value string) {
+		currentName := name
+		modal.Close()
+		time.AfterFunc(60*time.Millisecond, func() {
+			a.post(func() { a.reopenNewSession(value, currentName, 20) })
+		})
+	})
+
+	var typeFields ui.Component
+	switch kind {
+	case sessionKindTCPClient:
+		hostInput := ui.Input(&host).Class("field").Placeholder("127.0.0.1")
+		clientPortInput := ui.Input(&clientPort).Class("field").Placeholder("8080")
+		timeoutInput := ui.Input(&timeout).Class("field").Placeholder("5")
+		typeFields = ui.Column(
+			field("主机地址", hostInput),
+			field("端口", clientPortInput),
+			field("超时时间(秒)", timeoutInput),
+		).Gap(8)
+
+	case sessionKindTCPServer:
+		serverPortInput := ui.Input(&serverPort).Class("field").Placeholder("8080")
+		typeFields = ui.Column(
+			field("监听端口", serverPortInput),
+		).Gap(8)
+
+	case sessionKindUDPClient:
+		udpLocalInput := ui.Input(&udpLocalPort).Class("fieldHalf").Placeholder("0 = 自动")
+		udpHostInput := ui.Input(&udpRemoteHost).Class("fieldHalf").Placeholder("127.0.0.1")
+		udpPortInput := ui.Input(&udpRemotePort).Class("fieldSmall").Placeholder("8080")
+		typeFields = ui.Column(
+			field("本地端口（0 = 自动）", udpLocalInput),
+			ui.Row(
+				field("远端主机", udpHostInput),
+				field("远端端口", udpPortInput),
+			).Gap(8),
+			ui.Label("发送默认发往远端地址；接收会显示来源对端").Class("hint"),
+		).Gap(8)
+
+	case sessionKindUDPServer:
+		udpLocalPort = "8080"
+		udpLocalInput := ui.Input(&udpLocalPort).Class("field").Placeholder("8080")
+		typeFields = ui.Column(
+			field("监听端口", udpLocalInput),
+			ui.Label("绑定端口接收任意对端数据；发送到最近对端或顶部选择的端").Class("hint"),
+		).Gap(8)
+
+	case sessionKindSerial:
+		ports, err := a.svc.SerialPorts()
+		if err != nil || len(ports) == 0 {
+			ports = []string{"(未检测到串口)"}
+		}
+		serialInput := ui.Select(&serialPort, ports...).Class("field").Placeholder("选择串口")
+		baudSelect := ui.Select(&baudRate, "4800", "9600", "19200", "38400", "57600", "115200").Class("field")
+		dataSelect := ui.Select(&dataBits, "5", "6", "7", "8").Class("fieldNarrow")
+		stopSelect := ui.Select(&stopBits, "1", "1.5", "2").Class("fieldNarrow")
+		paritySelect := ui.Select(&parity, "无校验", "奇校验", "偶校验").Class("fieldNarrow")
+		typeFields = ui.Column(
+			field("串口", serialInput),
+			field("波特率", baudSelect),
+			ui.Row(
+				field("数据位", dataSelect),
+				field("停止位", stopSelect),
+				field("校验位", paritySelect),
+			).Gap(8),
+		).Gap(8)
+
+	case sessionKindMQTT:
+		mqttBrokerInput := ui.Input(&mqttBroker).Class("fieldHalf").Placeholder("mqtt.example.com")
+		mqttPortInput := ui.Input(&mqttPort).Class("fieldSmall").Placeholder("1883")
+		mqttClientInput := ui.Input(&mqttClientID).Class("field").Placeholder("留空自动生成")
+		mqttUserInput := ui.Input(&mqttUsername).Class("fieldHalf").Placeholder("用户名")
+		mqttPassInput := ui.Password(&mqttPassword).Class("fieldHalf").Placeholder("密码")
+		mqttTopicsInput := ui.Input(&mqttTopics).Class("field").Placeholder("topic/a, topic/b/#")
+		mqttPubInput := ui.Input(&mqttPubTopic).Class("field").Placeholder("topic/test")
+		tlsCheck := ui.Checkbox("TLS", &mqttTLS).OnChange(func(value bool) {
+			if value && mqttPort == "1883" {
+				mqttPort = "8883"
+				mqttPortInput.SetValue(mqttPort)
+			} else if !value && mqttPort == "8883" {
+				mqttPort = "1883"
+				mqttPortInput.SetValue(mqttPort)
+			}
+		})
+		typeFields = ui.Column(
+			ui.Row(
+				field("Broker", mqttBrokerInput),
+				field("端口", mqttPortInput),
+			).Gap(8),
+			field("Client ID", mqttClientInput),
+			ui.Row(
+				field("用户名", mqttUserInput),
+				field("密码", mqttPassInput),
+			).Gap(8),
+			field("订阅主题（逗号分隔）", mqttTopicsInput),
+			field("默认发布主题", mqttPubInput),
+			ui.Row(
+				tlsCheck,
+				ui.Checkbox("跳过证书校验", &mqttSkipVerify),
+				ui.Checkbox("Clean Session", &mqttCleanSession),
+			).Gap(10),
+		).Gap(8)
+
+	default:
+		typeFields = ui.Label("未知会话类型").Class("formStatus")
+	}
 
 	cancelBtn := ui.Button("取消").OnClick(func() {
 		modal.Close()
@@ -162,8 +247,9 @@ func (a *App) showNewSession() {
 	createBtn := ui.Button("创建").Class("primary")
 	createBtn.OnClick(func() {
 		form := sessionForm{
-			tab:  tab,
+			kind: kind,
 			name: name, host: host, clientPort: clientPort, serverPort: serverPort, timeout: timeout,
+			udpLocalPort: udpLocalPort, udpRemoteHost: udpRemoteHost, udpRemotePort: udpRemotePort,
 			serialPort: serialPort, baudRate: baudRate, dataBits: dataBits, stopBits: stopBits, parity: parity,
 			mqttBroker: mqttBroker, mqttPort: mqttPort, mqttClientID: mqttClientID,
 			mqttUsername: mqttUsername, mqttPassword: mqttPassword,
@@ -184,13 +270,9 @@ func (a *App) showNewSession() {
 
 	content := ui.Column(
 		ui.Label("新建会话").Class("modalTitle"),
+		field("会话类型", kindSelect),
 		field("会话名称", nameInput),
-		ui.Tabs(&tab,
-			ui.Tab("TCP 客户端", tcpClientPage),
-			ui.Tab("TCP 服务端", tcpServerPage),
-			ui.Tab("串口", serialPage),
-			ui.Tab("MQTT", mqttPage),
-		),
+		typeFields,
 		formStatus,
 		ui.Row(cancelBtn, createBtn).Gap(8),
 	).Padding(16).Gap(10)
@@ -221,8 +303,8 @@ func buildSessionConfig(form sessionForm) (nettool.SessionConfig, error) {
 		Timeout: time.Duration(timeoutSeconds) * time.Second,
 	}
 
-	switch form.tab {
-	case 0:
+	switch form.kind {
+	case sessionKindTCPClient:
 		cfg.Kind = nettool.KindTCPClient
 		cfg.Host = strings.TrimSpace(form.host)
 		value, err := strconv.Atoi(strings.TrimSpace(form.clientPort))
@@ -231,7 +313,7 @@ func buildSessionConfig(form sessionForm) (nettool.SessionConfig, error) {
 		}
 		cfg.Port = value
 
-	case 1:
+	case sessionKindTCPServer:
 		cfg.Kind = nettool.KindTCPServer
 		value, err := strconv.Atoi(strings.TrimSpace(form.serverPort))
 		if err != nil {
@@ -239,7 +321,32 @@ func buildSessionConfig(form sessionForm) (nettool.SessionConfig, error) {
 		}
 		cfg.Port = value
 
-	case 2:
+	case sessionKindUDPClient:
+		cfg.Kind = nettool.KindUDPClient
+		local, err := strconv.Atoi(strings.TrimSpace(form.udpLocalPort))
+		if err != nil || local < 0 || local > 65535 {
+			return cfg, errors.New("UDP 本地端口必须是 0-65535")
+		}
+		cfg.UDP.LocalPort = local
+		cfg.UDP.RemoteHost = strings.TrimSpace(form.udpRemoteHost)
+		if cfg.UDP.RemoteHost == "" {
+			return cfg, errors.New("请输入 UDP 远端主机")
+		}
+		remotePort, err := strconv.Atoi(strings.TrimSpace(form.udpRemotePort))
+		if err != nil || remotePort < 1 || remotePort > 65535 {
+			return cfg, errors.New("UDP 远端端口必须是 1-65535")
+		}
+		cfg.UDP.RemotePort = remotePort
+
+	case sessionKindUDPServer:
+		cfg.Kind = nettool.KindUDPServer
+		local, err := strconv.Atoi(strings.TrimSpace(form.udpLocalPort))
+		if err != nil || local < 1 || local > 65535 {
+			return cfg, errors.New("UDP 监听端口必须是 1-65535")
+		}
+		cfg.UDP.LocalPort = local
+
+	case sessionKindSerial:
 		cfg.Kind = nettool.KindSerial
 		if strings.HasPrefix(form.serialPort, "(") {
 			return cfg, errors.New("未检测到可用串口")
@@ -272,7 +379,7 @@ func buildSessionConfig(form sessionForm) (nettool.SessionConfig, error) {
 			Parity:   parityValue,
 		}
 
-	case 3:
+	case sessionKindMQTT:
 		cfg.Kind = nettool.KindMQTT
 		port, err := strconv.Atoi(strings.TrimSpace(form.mqttPort))
 		if err != nil {
@@ -375,7 +482,7 @@ func (a *App) showAbout() {
 		ui.Label("Netser").Class("modalTitle"),
 		ui.Label("版本 "+Version),
 		ui.Label("原生 Go + meltemi 网络调试工具"),
-		ui.Label("支持 TCP 客户端、TCP 服务端、串口和 MQTT"),
+		ui.Label("支持 TCP 客户端、TCP 服务端、UDP、串口和 MQTT"),
 		ui.Row(closeBtn).Gap(8),
 	).Padding(20).Gap(10)
 

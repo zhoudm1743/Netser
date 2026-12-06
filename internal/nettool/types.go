@@ -8,6 +8,8 @@ type Kind string
 const (
 	KindTCPClient Kind = "tcpClient"
 	KindTCPServer Kind = "tcpServer"
+	KindUDPClient Kind = "udpClient"
+	KindUDPServer Kind = "udpServer"
 	KindSerial    Kind = "serial"
 	KindMQTT      Kind = "mqtt"
 )
@@ -62,6 +64,15 @@ type MQTTConfig struct {
 	KeepAlive    int    `json:"keepAlive,omitempty"`
 }
 
+// UDPConfig carries the UDP endpoint parameters. LocalPort 0 binds an
+// ephemeral port; RemoteHost/RemotePort are optional and only used as the
+// default send target.
+type UDPConfig struct {
+	LocalPort  int    `json:"localPort,omitempty"`
+	RemoteHost string `json:"remoteHost,omitempty"`
+	RemotePort int    `json:"remotePort,omitempty"`
+}
+
 // SessionConfig is the immutable configuration of a session.
 type SessionConfig struct {
 	Name    string        `json:"name"`
@@ -70,6 +81,7 @@ type SessionConfig struct {
 	Port    int           `json:"port,omitempty"`
 	Timeout time.Duration `json:"timeout,omitempty"`
 	Serial  SerialConfig  `json:"serial,omitempty"`
+	UDP     UDPConfig     `json:"udp,omitempty"`
 	MQTT    MQTTConfig    `json:"mqtt,omitempty"`
 }
 
@@ -83,6 +95,7 @@ type SessionSnapshot struct {
 	Port          int            `json:"port,omitempty"`
 	Timeout       time.Duration  `json:"timeout,omitempty"`
 	Serial        SerialConfig   `json:"serial,omitempty"`
+	UDP           UDPConfig      `json:"udp,omitempty"`
 	MQTT          MQTTConfig     `json:"mqtt,omitempty"`
 	CreatedAt     time.Time      `json:"createdAt"`
 	Peers         []PeerInfo     `json:"peers,omitempty"`

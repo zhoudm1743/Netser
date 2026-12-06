@@ -26,6 +26,7 @@ type peerConnSnapshot struct {
 type sessionResources struct {
 	conn     io.ReadWriteCloser
 	listener net.Listener
+	udp      net.PacketConn
 	peers    []io.ReadWriteCloser
 	mqtt     mqtt.Client
 }
@@ -44,6 +45,7 @@ type sessionState struct {
 	epoch             uint64
 	conn              io.ReadWriteCloser
 	listener          net.Listener
+	udp               net.PacketConn
 	mqtt              mqtt.Client
 	peers             map[string]*peerConn
 	peerOrder         []string
@@ -95,6 +97,7 @@ func (st *sessionState) snapshot() SessionSnapshot {
 		Port:          st.cfg.Port,
 		Timeout:       st.cfg.Timeout,
 		Serial:        st.cfg.Serial,
+		UDP:           st.cfg.UDP,
 		MQTT:          st.cfg.MQTT,
 		CreatedAt:     st.createdAt,
 		Peers:         peers,
@@ -157,6 +160,37 @@ func (st *sessionState) commitListener(epoch uint64, listener net.Listener) bool
 	return true
 }
 
+func (st *sessionState) commitUDP(epoch uint64, conn net.PacketConn, status Status) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.epoch != epoch || st.status != StatusConnecting {
+		return false
+	}
+	st.udp = conn
+	st.status = status
+	return true
+}
+
+func (st *sessionState) udpNow() net.PacketConn {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.udp
+}
+
+func (st *sessionState) detachUDP(epoch uint64, conn net.PacketConn) (Status, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.epoch != epoch || st.udp != conn {
+		return "", false
+	}
+	st.udp = nil
+	st.peers = make(map[string]*peerConn)
+	st.peerOrder = nil
+	st.status = StatusDisconnected
+	st.epoch++
+	return StatusDisconnected, true
+}
+
 func (st *sessionState) epochCurrent(epoch uint64) bool {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -184,6 +218,7 @@ func (st *sessionState) stop() (sessionResources, bool) {
 	resources := sessionResources{
 		conn:     st.conn,
 		listener: st.listener,
+		udp:      st.udp,
 		mqtt:     st.mqtt,
 	}
 	resources.peers = make([]io.ReadWriteCloser, 0, len(st.peers))
@@ -192,12 +227,13 @@ func (st *sessionState) stop() (sessionResources, bool) {
 			resources.peers = append(resources.peers, peer.conn)
 		}
 	}
-	changed := st.status != StatusDisconnected || resources.conn != nil || resources.listener != nil || resources.mqtt != nil || len(resources.peers) > 0
+	changed := st.status != StatusDisconnected || resources.conn != nil || resources.listener != nil || resources.udp != nil || resources.mqtt != nil || len(resources.peers) > 0
 
 	st.saveSubscriptionTopicsLocked()
 	st.epoch++
 	st.conn = nil
 	st.listener = nil
+	st.udp = nil
 	st.mqtt = nil
 	st.peers = make(map[string]*peerConn)
 	st.peerOrder = nil
@@ -296,8 +332,11 @@ func (st *sessionState) detachMQTT(epoch uint64, client mqtt.Client) (Status, bo
 func (st *sessionState) addPeer(epoch uint64, id, remote string, conn io.ReadWriteCloser) (PeerInfo, bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if st.epoch != epoch || st.listener == nil {
+	if st.epoch != epoch {
 		return PeerInfo{}, false
+	}
+	if existing := st.peers[id]; existing != nil {
+		return PeerInfo{ID: existing.id, Remote: existing.remote, ConnectedAt: existing.connectedAt.UnixMilli()}, true
 	}
 	peer := &peerConn{id: id, remote: remote, connectedAt: time.Now(), conn: conn}
 	st.peers[id] = peer

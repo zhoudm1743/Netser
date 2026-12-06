@@ -66,10 +66,6 @@ Input {
     padding: 6px 10px;
 }
 
-Select {
-    height: 34px;
-}
-
 TextArea {
     padding: 8px;
 }
@@ -138,6 +134,18 @@ MenuBar {
 
 .field {
     width: 380px;
+}
+
+.field,
+.fieldHalf,
+.fieldSmall,
+.fieldNarrow,
+.lineEnding,
+.directionSelect,
+.peerSelect,
+.topicSelect,
+.qosSelect {
+    height: 34px;
 }
 
 .fieldNarrow {

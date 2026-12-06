@@ -94,7 +94,7 @@ func (a *App) buildWindow() {
 	a.sendHexCheck = ui.Checkbox("十六进制", &a.sendHex)
 	a.lineSelect = ui.Select(&a.sendLineEnding, "无换行", "LF", "CR", "CRLF").Class("lineEnding")
 	a.peerSelect = ui.Select(&a.targetLabel, "默认连接").Class("peerSelect").OnChange(func(value string) {
-		if value == "全部客户端" || value == "默认连接" || value == "—" {
+		if value == "全部客户端" || value == "默认连接" || value == "自动选择" || value == "—" {
 			a.sendTarget = ""
 			return
 		}

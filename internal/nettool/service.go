@@ -127,6 +127,9 @@ func (s *Service) Connect(id string) error {
 		s.emitStatus(state, StatusListening)
 		go s.acceptLoop(state, epoch, listener)
 
+	case KindUDPClient, KindUDPServer:
+		return s.connectUDP(state, epoch, cfg)
+
 	case KindSerial:
 		port, err := openSerialPort(cfg.Serial)
 		if err != nil {
@@ -169,6 +172,9 @@ func (s *Service) Disconnect(id string) error {
 	if resources.listener != nil {
 		resources.listener.Close()
 	}
+	if resources.udp != nil {
+		resources.udp.Close()
+	}
 	for _, peer := range resources.peers {
 		peer.Close()
 	}
@@ -205,6 +211,9 @@ func (s *Service) Remove(id string) error {
 	}
 	if resources.listener != nil {
 		resources.listener.Close()
+	}
+	if resources.udp != nil {
+		resources.udp.Close()
 	}
 	for _, peer := range resources.peers {
 		peer.Close()
@@ -243,6 +252,9 @@ func (s *Service) SendTo(id, target, input string, isHex bool) error {
 		}
 		s.recordSend(state, "", payload, isHex)
 		return s.writeConn(conn, payload)
+
+	case KindUDPClient, KindUDPServer:
+		return s.sendUDP(state, target, payload, isHex)
 
 	case KindMQTT:
 		return fmt.Errorf("MQTT 会话请使用发布")
@@ -368,6 +380,9 @@ func (s *Service) Close() error {
 		if resources.listener != nil {
 			resources.listener.Close()
 		}
+		if resources.udp != nil {
+			resources.udp.Close()
+		}
 		for _, peer := range resources.peers {
 			peer.Close()
 		}
@@ -422,6 +437,7 @@ func normalizeConfig(cfg SessionConfig) (SessionConfig, error) {
 			return cfg, errors.New("端口必须在 1-65535 之间")
 		}
 		cfg.Serial = SerialConfig{}
+		cfg.UDP = UDPConfig{}
 
 	case KindTCPServer:
 		if cfg.Port < 1 || cfg.Port > 65535 {
@@ -429,11 +445,40 @@ func normalizeConfig(cfg SessionConfig) (SessionConfig, error) {
 		}
 		cfg.Host = ""
 		cfg.Serial = SerialConfig{}
+		cfg.UDP = UDPConfig{}
+
+	case KindUDPClient:
+		cfg.Host = ""
+		cfg.Port = 0
+		cfg.Serial = SerialConfig{}
+		cfg.MQTT = MQTTConfig{}
+		cfg.UDP.RemoteHost = strings.TrimSpace(cfg.UDP.RemoteHost)
+		if cfg.UDP.LocalPort < 0 || cfg.UDP.LocalPort > 65535 {
+			return cfg, errors.New("UDP 本地端口必须在 0-65535 之间")
+		}
+		if cfg.UDP.RemoteHost == "" {
+			return cfg, errors.New("请输入 UDP 远端主机")
+		}
+		if cfg.UDP.RemotePort < 1 || cfg.UDP.RemotePort > 65535 {
+			return cfg, errors.New("UDP 远端端口必须在 1-65535 之间")
+		}
+
+	case KindUDPServer:
+		cfg.Host = ""
+		cfg.Port = 0
+		cfg.Serial = SerialConfig{}
+		cfg.MQTT = MQTTConfig{}
+		if cfg.UDP.LocalPort < 1 || cfg.UDP.LocalPort > 65535 {
+			return cfg, errors.New("UDP 监听端口必须在 1-65535 之间")
+		}
+		cfg.UDP.RemoteHost = ""
+		cfg.UDP.RemotePort = 0
 
 	case KindSerial:
 		cfg.Host = ""
 		cfg.Port = 0
 		cfg.MQTT = MQTTConfig{}
+		cfg.UDP = UDPConfig{}
 		cfg.Serial.Port = strings.TrimSpace(cfg.Serial.Port)
 		if cfg.Serial.Port == "" {
 			return cfg, errors.New("请选择串口")
@@ -471,6 +516,7 @@ func normalizeConfig(cfg SessionConfig) (SessionConfig, error) {
 		cfg.Host = ""
 		cfg.Port = 0
 		cfg.Serial = SerialConfig{}
+		cfg.UDP = UDPConfig{}
 		broker := strings.TrimSpace(cfg.MQTT.Broker)
 		if strings.HasPrefix(broker, "mqtts://") {
 			cfg.MQTT.UseTLS = true

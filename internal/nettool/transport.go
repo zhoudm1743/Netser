@@ -65,6 +65,9 @@ func (s *Service) acceptLoop(state *sessionState, epoch uint64, listener net.Lis
 				if resources.listener != nil {
 					resources.listener.Close()
 				}
+				if resources.udp != nil {
+					resources.udp.Close()
+				}
 				for _, peer := range resources.peers {
 					peer.Close()
 				}

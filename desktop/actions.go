@@ -156,7 +156,7 @@ func (a *App) updateButtons() {
 		a.connectBtn.SetText("连接")
 	}
 	canSend := snapshot.Status == nettool.StatusConnected
-	if snapshot.Kind == nettool.KindTCPServer {
+	if snapshot.Kind == nettool.KindTCPServer || snapshot.Kind == nettool.KindUDPServer {
 		canSend = len(snapshot.Peers) > 0
 	}
 
@@ -167,7 +167,7 @@ func (a *App) updateButtons() {
 	a.sendBtn.SetEnabled(canSend)
 	a.historyBtn.SetEnabled(len(a.sendHistory) > 0)
 	a.latestBtn.SetEnabled(len(a.filtered) > 0)
-	a.peerSelect.SetEnabled(snapshot.Kind == nettool.KindTCPServer)
+	a.peerSelect.SetEnabled(snapshot.Kind == nettool.KindTCPServer || snapshot.Kind == nettool.KindUDPServer)
 
 	selected := a.messageTable.Selected()
 	a.detailBtn.SetEnabled(selected >= 0 && selected < len(a.filtered))
@@ -305,7 +305,7 @@ func (a *App) sendMessage() {
 		return
 	}
 	canSend := snapshot.Status == nettool.StatusConnected
-	if snapshot.Kind == nettool.KindTCPServer {
+	if snapshot.Kind == nettool.KindTCPServer || snapshot.Kind == nettool.KindUDPServer {
 		canSend = len(snapshot.Peers) > 0
 	}
 	if !canSend {
@@ -353,7 +353,7 @@ func (a *App) sendMessage() {
 	}
 
 	target := ""
-	if snapshot.Kind == nettool.KindTCPServer {
+	if snapshot.Kind == nettool.KindTCPServer || snapshot.Kind == nettool.KindUDPServer {
 		target = a.sendTarget
 	}
 	a.setStatus("正在发送…")
