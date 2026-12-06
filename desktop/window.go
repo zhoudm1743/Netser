@@ -36,6 +36,11 @@ func (a *App) buildWindow() {
 		sessionDuplicate.SetChecked(false)
 		a.duplicateSession()
 	})
+	sessionReconnect := ui.MenuItem("自动重连")
+	sessionReconnect.OnClick(func() {
+		sessionReconnect.SetChecked(false)
+		a.toggleAutoReconnect()
+	})
 	sessionDelete := ui.MenuItem("删除会话")
 	sessionDelete.OnClick(func() {
 		sessionDelete.SetChecked(false)
@@ -46,10 +51,15 @@ func (a *App) buildWindow() {
 		sessionClear.SetChecked(false)
 		a.clearMessages()
 	})
-	sessionMenu := ui.Menu("", sessionConnect, sessionDuplicate, ui.MenuSeparator(), sessionDelete, sessionClear)
+	sessionMenu := ui.Menu("", sessionConnect, sessionReconnect, sessionDuplicate, ui.MenuSeparator(), sessionDelete, sessionClear)
 	a.sessionTable.OnContextMenu(func(row, column int, at ui.Point) {
 		if row < 0 {
 			return
+		}
+		if snapshot, ok := a.currentSnapshot(); ok {
+			sessionReconnect.SetChecked(snapshot.AutoReconnect)
+		} else {
+			sessionReconnect.SetChecked(false)
 		}
 		a.win.ShowContextMenu(sessionMenu, at)
 	})
@@ -96,7 +106,7 @@ func (a *App) buildWindow() {
 		Placeholder("输入要发送的数据；十六进制模式可输入 48 65 6C 6C 6F")
 	a.mqttArea = ui.TextArea(&a.sendText).
 		ID("mqttArea").
-		Placeholder("输入要发布的 Payload；十六进制模式可输入 48 65 6C 6C 6F")
+		Placeholder("输入要发布的 Payload；留空可发送零长度消息，配合 Retain 可清除保留消息")
 
 	a.connectBtn = ui.Button("连接").Class("primary").OnClick(a.toggleConnect)
 	a.deleteBtn = ui.Button("删除").Class("danger").OnClick(a.confirmRemove)
@@ -130,7 +140,7 @@ func (a *App) buildWindow() {
 	a.mqttQoSSelect = ui.Select(&a.mqttQoS, "0", "1", "2").Class("qosSelect")
 	a.mqttRetainCheck = ui.Checkbox("Retain", &a.mqttRetain)
 	a.searchInput = ui.Input(&a.filterText).Class("searchInput").Placeholder("搜索消息…")
-	a.directionSelect = ui.Select(&a.filterDirection, "全部", "发送", "接收").Class("directionSelect").OnChange(func(string) {
+	a.directionSelect = ui.Select(&a.filterDirection, "全部", "发送", "接收", "系统").Class("directionSelect").OnChange(func(string) {
 		a.applyFilter(true)
 	})
 	a.topicSelect = ui.Select(&a.topicFilter, topicFilterAll).Class("topicSelect").OnChange(func(string) {

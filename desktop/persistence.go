@@ -24,14 +24,15 @@ func (a *App) persistSessions() {
 	settings.Sessions = make([]nettool.SessionConfig, 0, len(a.sessions))
 	for _, snapshot := range a.sessions {
 		settings.Sessions = append(settings.Sessions, nettool.SessionConfig{
-			Name:    snapshot.Name,
-			Kind:    snapshot.Kind,
-			Host:    snapshot.Host,
-			Port:    snapshot.Port,
-			Timeout: snapshot.Timeout,
-			Serial:  snapshot.Serial,
-			UDP:     snapshot.UDP,
-			MQTT:    snapshot.MQTT,
+			Name:          snapshot.Name,
+			Kind:          snapshot.Kind,
+			Host:          snapshot.Host,
+			Port:          snapshot.Port,
+			Timeout:       snapshot.Timeout,
+			AutoReconnect: snapshot.AutoReconnect,
+			Serial:        snapshot.Serial,
+			UDP:           snapshot.UDP,
+			MQTT:          snapshot.MQTT,
 		})
 	}
 	a.settings = settings

@@ -29,6 +29,7 @@ type createSessionInput struct {
 	Parity            string  `json:"parity,omitempty" jsonschema:"串口校验位：none、odd、even"`
 	Broker            string  `json:"broker,omitempty" jsonschema:"MQTT Broker 主机"`
 	MQTTPort          int     `json:"mqtt_port,omitempty" jsonschema:"MQTT 端口，默认 1883；TLS 默认 8883"`
+	AutoReconnect     bool    `json:"auto_reconnect,omitempty" jsonschema:"断线后自动重连（TCP 客户端、串口、MQTT）"`
 	MQTTClientID      string  `json:"mqtt_client_id,omitempty" jsonschema:"MQTT Client ID，留空自动生成"`
 	MQTTUsername      string  `json:"mqtt_username,omitempty" jsonschema:"MQTT 用户名"`
 	MQTTPassword      string  `json:"mqtt_password,omitempty" jsonschema:"MQTT 密码"`
@@ -98,6 +99,7 @@ type sessionInfo struct {
 	KindLabel      string             `json:"kind_label"`
 	Status         string             `json:"status"`
 	StatusLabel    string             `json:"status_label"`
+	AutoReconnect  bool               `json:"auto_reconnect,omitempty"`
 	Address        string             `json:"address,omitempty"`
 	Host           string             `json:"host,omitempty"`
 	Port           int                `json:"port,omitempty"`
@@ -170,8 +172,9 @@ func (in createSessionInput) config() (nettool.SessionConfig, error) {
 		return nettool.SessionConfig{}, err
 	}
 	cfg := nettool.SessionConfig{
-		Name: strings.TrimSpace(in.Name),
-		Kind: kind,
+		Name:          strings.TrimSpace(in.Name),
+		Kind:          kind,
+		AutoReconnect: in.AutoReconnect,
 	}
 	if in.TimeoutSeconds > 0 {
 		cfg.Timeout = time.Duration(in.TimeoutSeconds) * time.Second

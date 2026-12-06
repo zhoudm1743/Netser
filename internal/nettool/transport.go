@@ -20,6 +20,7 @@ var peerSequence atomic.Uint64
 // peer, peerID/peerRemote identify which client produced the message.
 func (s *Service) readLoop(state *sessionState, epoch uint64, conn io.ReadWriteCloser, peerID, peerRemote string, server bool) {
 	buffer := make([]byte, readBufferSize)
+	var readErr error
 	for {
 		n, err := conn.Read(buffer)
 		if n > 0 {
@@ -35,20 +36,33 @@ func (s *Service) readLoop(state *sessionState, epoch uint64, conn io.ReadWriteC
 			if isTimeout(err) {
 				continue
 			}
+			readErr = err
 			break
 		}
 	}
 
 	if server {
 		if _, ok := state.removePeer(epoch, peerID); ok {
+			s.note(state, peerRemote, "客户端已断开: "+disconnectReason(readErr))
 			s.emitStatus(state, StatusListening)
 		}
 		return
 	}
 	status, changed := state.detachClient(epoch, conn)
 	if changed {
+		s.note(state, "", "连接已断开: "+disconnectReason(readErr))
 		s.emitStatus(state, status)
 	}
+}
+
+func disconnectReason(err error) string {
+	if err == nil {
+		return "连接已关闭"
+	}
+	if errors.Is(err, io.EOF) {
+		return "对端关闭连接"
+	}
+	return err.Error()
 }
 
 // acceptLoop keeps a TCP server listening and attaches every accepted client
@@ -75,6 +89,7 @@ func (s *Service) acceptLoop(state *sessionState, epoch uint64, listener net.Lis
 					resources.mqtt.Disconnect(250)
 				}
 				if changed {
+					s.note(state, "", "监听已停止: "+disconnectReason(err))
 					s.emitStatus(state, StatusDisconnected)
 				}
 			}
@@ -87,6 +102,7 @@ func (s *Service) acceptLoop(state *sessionState, epoch uint64, listener net.Lis
 			conn.Close()
 			return
 		}
+		s.note(state, remote, "客户端已连接: "+remote)
 		s.emitStatus(state, StatusListening)
 		go s.readLoop(state, epoch, conn, peerID, remote, true)
 	}

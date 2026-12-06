@@ -46,10 +46,14 @@ func statusLabel(status nettool.Status) string {
 }
 
 func directionLabel(direction nettool.Direction) string {
-	if direction == nettool.DirectionSend {
+	switch direction {
+	case nettool.DirectionSend:
 		return "发送"
+	case nettool.DirectionSystem:
+		return "系统"
+	default:
+		return "接收"
 	}
-	return "接收"
 }
 
 func sessionStatusText(snapshot nettool.SessionSnapshot) string {

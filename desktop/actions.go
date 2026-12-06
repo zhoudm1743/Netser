@@ -56,6 +56,12 @@ func (a *App) selectSession(id string) {
 	a.messages = nil
 	a.filtered = nil
 	a.pendingLive = nil
+	a.selectedMessage = nil
+	a.filterTotal = 0
+	a.sessionTotal = 0
+	a.filterLoading = false
+	a.pendingFiltered = nil
+	a.filterGen++
 	a.loadingHistory = true
 	a.filterText = ""
 	a.appliedQuery = ""
@@ -91,12 +97,20 @@ func (a *App) selectSession(id string) {
 			})
 			return
 		}
+		total, countErr := a.svc.CountMessages(id, nettool.MessageFilter{})
+		if countErr != nil {
+			log.Printf("统计消息失败: %v", countErr)
+		}
 		a.post(func() {
 			if a.current != id || a.historyGen != gen {
 				return
 			}
 			a.messages = append(messages, a.pendingLive...)
 			a.pendingLive = nil
+			a.sessionTotal = total
+			if a.sessionTotal < len(a.messages) {
+				a.sessionTotal = len(a.messages)
+			}
 			a.loadingHistory = false
 			a.recomputeFiltered()
 			a.rebuildMessages()
@@ -206,6 +220,12 @@ func (a *App) onMessageSelect(index int) {
 	if a.updatingMessages {
 		return
 	}
+	if index >= 0 && index < len(a.filtered) {
+		message := a.filtered[index]
+		a.selectedMessage = &message
+	} else {
+		a.selectedMessage = nil
+	}
 	a.detailBtn.SetEnabled(index >= 0 && index < len(a.filtered))
 }
 
@@ -228,6 +248,8 @@ func (a *App) connectCurrent() {
 		return
 	}
 	id := snapshot.ID
+	a.manualDisconnect[id] = false
+	a.cancelReconnect(id)
 	a.setStatus("正在连接 " + snapshot.Name + "…")
 	go func() {
 		if err := a.svc.Connect(id); err != nil {
@@ -252,6 +274,8 @@ func (a *App) disconnectCurrent() {
 		return
 	}
 	id := snapshot.ID
+	a.manualDisconnect[id] = true
+	a.cancelReconnect(id)
 	go func() {
 		if err := a.svc.Disconnect(id); err != nil {
 			log.Printf("断开失败: %v", err)
@@ -279,10 +303,13 @@ func (a *App) confirmRemove() {
 		}
 	}
 	a.showConfirm("删除会话", fmt.Sprintf("确定删除会话 %q？该会话的消息记录也会删除。", name), "删除会话", func() {
+		a.manualDisconnect[id] = true
+		a.cancelReconnect(id)
 		if err := a.svc.Remove(id); err != nil {
 			a.serviceError("删除失败", err)
 			return
 		}
+		a.forgetReconnect(id)
 		delete(a.composers, id)
 		if a.current == id {
 			a.current = ""
@@ -333,6 +360,11 @@ func (a *App) doClearMessages(id string) {
 	if a.current == id {
 		a.messages = nil
 		a.filtered = nil
+		a.selectedMessage = nil
+		a.filterTotal = 0
+		a.sessionTotal = 0
+		a.pendingFiltered = nil
+		a.filterLoading = false
 		a.rebuildMessages()
 	}
 	a.setStatus("消息已清空")
@@ -369,7 +401,7 @@ func (a *App) sendMessage() {
 		lineEnding = "无换行"
 	}
 	text += lineEndingSuffix(lineEnding, isHex)
-	if text == "" {
+	if text == "" && snapshot.Kind != nettool.KindMQTT {
 		a.setStatus("请输入要发送的数据")
 		return
 	}
@@ -447,17 +479,26 @@ func (a *App) duplicateSession() {
 		return
 	}
 	cfg := nettool.SessionConfig{
-		Name:    snapshot.Name + " 副本",
-		Kind:    snapshot.Kind,
-		Host:    snapshot.Host,
-		Port:    snapshot.Port,
-		Timeout: snapshot.Timeout,
-		Serial:  snapshot.Serial,
-		UDP:     snapshot.UDP,
-		MQTT:    snapshot.MQTT,
+		Name:          snapshot.Name + " 副本",
+		Kind:          snapshot.Kind,
+		Host:          snapshot.Host,
+		Port:          snapshot.Port,
+		Timeout:       snapshot.Timeout,
+		AutoReconnect: snapshot.AutoReconnect,
+		Serial:        snapshot.Serial,
+		UDP:           snapshot.UDP,
+		MQTT:          snapshot.MQTT,
+	}
+	if cfg.Kind == nettool.KindMQTT {
+		// Reusing a Client ID makes two live sessions kick each other.
+		cfg.MQTT.ClientID = ""
 	}
 	if _, err := a.createSession(cfg); err != nil {
 		a.serviceError("复制会话失败", err)
+		return
+	}
+	if cfg.Kind == nettool.KindMQTT {
+		a.setStatus("已复制会话（已为新 MQTT 会话生成 Client ID）: " + snapshot.Name)
 		return
 	}
 	a.setStatus("已复制会话: " + snapshot.Name)

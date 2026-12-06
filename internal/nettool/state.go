@@ -96,6 +96,7 @@ func (st *sessionState) snapshot() SessionSnapshot {
 		Host:          st.cfg.Host,
 		Port:          st.cfg.Port,
 		Timeout:       st.cfg.Timeout,
+		AutoReconnect: st.cfg.AutoReconnect,
 		Serial:        st.cfg.Serial,
 		UDP:           st.cfg.UDP,
 		MQTT:          st.cfg.MQTT,
@@ -109,6 +110,12 @@ func (st *sessionState) config() SessionConfig {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	return st.cfg
+}
+
+func (st *sessionState) setAutoReconnect(enabled bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.cfg.AutoReconnect = enabled
 }
 
 func (st *sessionState) currentStatus() Status {
@@ -336,6 +343,19 @@ func (st *sessionState) addPeer(epoch uint64, id, remote string, conn io.ReadWri
 		return PeerInfo{}, false
 	}
 	if existing := st.peers[id]; existing != nil {
+		// Mark the peer as most recently active. UDP peers are updated on
+		// every datagram, so the auto-target must follow the latest sender
+		// rather than the first one ever seen.
+		for index, existingID := range st.peerOrder {
+			if existingID != id {
+				continue
+			}
+			if index != len(st.peerOrder)-1 {
+				st.peerOrder = append(st.peerOrder[:index], st.peerOrder[index+1:]...)
+				st.peerOrder = append(st.peerOrder, id)
+			}
+			break
+		}
 		return PeerInfo{ID: existing.id, Remote: existing.remote, ConnectedAt: existing.connectedAt.UnixMilli()}, true
 	}
 	peer := &peerConn{id: id, remote: remote, connectedAt: time.Now(), conn: conn}

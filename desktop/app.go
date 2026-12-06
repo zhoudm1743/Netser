@@ -15,10 +15,11 @@ import (
 
 const (
 	// Version is shown in the window title and the about dialog.
-	Version = "2.0.0"
+	Version = "2.0.3"
 
 	maxDisplayMessages = 2000
 	historyLimit       = 1000
+	maxSearchRows      = 5000
 	flushInterval      = 80 * time.Millisecond
 )
 
@@ -53,6 +54,13 @@ type App struct {
 	current  string
 	messages []nettool.Message
 	filtered []nettool.Message
+
+	filterTotal     int
+	sessionTotal    int
+	filterLoading   bool
+	filterGen       int
+	pendingFiltered []nettool.Message
+	selectedMessage *nettool.Message
 
 	sessionTable *ui.TableWidget
 	messageTable *ui.TableWidget
@@ -137,6 +145,14 @@ type App struct {
 	historyGen     int
 	pendingLive    []nettool.Message
 
+	reconnectTimers   map[string]*time.Timer
+	reconnectStable   map[string]*time.Timer
+	reconnectAttempts map[string]int
+	manualDisconnect  map[string]bool
+	reconnecting      map[string]bool
+	everConnected     map[string]bool
+	stopping          bool
+
 	stopCh   chan struct{}
 	stopOnce sync.Once
 
@@ -161,24 +177,30 @@ func New(uiApp *ui.App, svc *nettool.Service, icon image.Image, mcpAddr string, 
 		saveConfig(cfg)
 	}
 	return &App{
-		uiApp:           uiApp,
-		svc:             svc,
-		icon:            icon,
-		mcpAddr:         addr,
-		mcpDisabled:     mcpDisabled || cfg.MCPDisabled,
-		mcpToken:        token,
-		autoScroll:      true,
-		showTimestamp:   true,
-		sendLineEnding:  "LF",
-		filterDirection: "全部",
-		topicFilter:     topicFilterAll,
-		targetLabel:     "默认连接",
-		mqttQoS:         "0",
-		layoutHeight:    320,
-		darkMode:        cfg.DarkMode,
-		settings:        cfg,
-		composers:       make(map[string]composerState),
-		stopCh:          make(chan struct{}),
+		uiApp:             uiApp,
+		svc:               svc,
+		icon:              icon,
+		mcpAddr:           addr,
+		mcpDisabled:       mcpDisabled || cfg.MCPDisabled,
+		mcpToken:          token,
+		autoScroll:        true,
+		showTimestamp:     true,
+		sendLineEnding:    "LF",
+		filterDirection:   "全部",
+		topicFilter:       topicFilterAll,
+		targetLabel:       "默认连接",
+		mqttQoS:           "0",
+		layoutHeight:      320,
+		darkMode:          cfg.DarkMode,
+		settings:          cfg,
+		composers:         make(map[string]composerState),
+		reconnectTimers:   make(map[string]*time.Timer),
+		reconnectStable:   make(map[string]*time.Timer),
+		reconnectAttempts: make(map[string]int),
+		manualDisconnect:  make(map[string]bool),
+		reconnecting:      make(map[string]bool),
+		everConnected:     make(map[string]bool),
+		stopCh:            make(chan struct{}),
 	}
 }
 
@@ -249,7 +271,10 @@ func (a *App) selectInitialSession() {
 }
 
 func (a *App) stopPump() {
-	a.stopOnce.Do(func() { close(a.stopCh) })
+	a.stopOnce.Do(func() {
+		a.stopReconnects()
+		close(a.stopCh)
+	})
 }
 
 func (a *App) startPump() {
@@ -299,11 +324,32 @@ func (a *App) startPump() {
 func (a *App) applyEvents(events []nettool.Event) {
 	statusChanged := false
 	messagesChanged := false
+	filter := a.currentFilter()
+	activeFilter := filter.Active()
+	var disconnected []string
 
 	for _, event := range events {
 		switch event.Kind {
 		case nettool.EventStatus:
 			statusChanged = true
+			switch event.Status {
+			case nettool.StatusConnected, nettool.StatusListening:
+				a.reconnectConnected(event.SessionID)
+			case nettool.StatusDisconnected:
+				a.stopStableReconnect(event.SessionID)
+				if event.Context == "manual" {
+					hadReconnect := a.reconnectTimers[event.SessionID] != nil ||
+						a.reconnectAttempts[event.SessionID] > 0 || a.reconnecting[event.SessionID]
+					a.manualDisconnect[event.SessionID] = true
+					a.cancelReconnect(event.SessionID)
+					if hadReconnect {
+						if err := a.svc.RecordSystem(event.SessionID, "已取消自动重连"); err != nil {
+							log.Printf("记录取消重连事件失败: %v", err)
+						}
+					}
+				}
+				disconnected = append(disconnected, event.SessionID)
+			}
 		case nettool.EventCleared:
 			if event.SessionID == a.current {
 				a.historyGen++
@@ -311,6 +357,12 @@ func (a *App) applyEvents(events []nettool.Event) {
 				a.messages = nil
 				a.filtered = nil
 				a.pendingLive = nil
+				a.selectedMessage = nil
+				a.sessionTotal = 0
+				a.filterTotal = 0
+				a.pendingFiltered = nil
+				a.filterLoading = false
+				a.filterGen++
 				messagesChanged = true
 			}
 		case nettool.EventMessage:
@@ -322,8 +374,24 @@ func (a *App) applyEvents(events []nettool.Event) {
 				continue
 			}
 			a.messages = append(a.messages, event.Message)
+			a.sessionTotal++
 			if len(a.messages) > maxDisplayMessages {
 				a.messages = append(a.messages[:0], a.messages[len(a.messages)-maxDisplayMessages:]...)
+			}
+			if activeFilter && matchesMessageFilter(event.Message, filter) {
+				if a.filterLoading {
+					if len(a.pendingFiltered) < maxSearchRows {
+						a.pendingFiltered = append(a.pendingFiltered, event.Message)
+					}
+				} else {
+					duplicate := containsRecentMessage(a.filtered, event.Message)
+					if !duplicate {
+						if len(a.filtered) < maxSearchRows {
+							a.filtered = append(a.filtered, event.Message)
+						}
+						a.filterTotal++
+					}
+				}
 			}
 			messagesChanged = true
 		case nettool.EventError:
@@ -341,8 +409,17 @@ func (a *App) applyEvents(events []nettool.Event) {
 	if statusChanged {
 		a.refreshSessions()
 	}
+	for _, id := range disconnected {
+		if _, ok := a.findSnapshot(id); !ok {
+			a.forgetReconnect(id)
+			continue
+		}
+		a.scheduleReconnect(id)
+	}
 	if messagesChanged {
-		a.recomputeFiltered()
+		if !activeFilter {
+			a.recomputeFiltered()
+		}
 		a.rebuildMessages()
 	}
 }

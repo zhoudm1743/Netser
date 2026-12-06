@@ -23,6 +23,12 @@ func (s *Service) connectUDP(state *sessionState, epoch uint64, cfg SessionConfi
 		return fmt.Errorf("连接已取消")
 	}
 	s.emitStatus(state, status)
+	if cfg.Kind == KindUDPServer {
+		s.note(state, "", "UDP 已绑定 "+conn.LocalAddr().String())
+	} else {
+		target := net.JoinHostPort(cfg.UDP.RemoteHost, strconv.Itoa(cfg.UDP.RemotePort))
+		s.note(state, target, fmt.Sprintf("UDP 已连接，本地 %s，默认远端 %s", conn.LocalAddr().String(), target))
+	}
 	go s.udpReadLoop(state, epoch, conn)
 	return nil
 }
@@ -47,6 +53,7 @@ func (s *Service) udpReadLoop(state *sessionState, epoch uint64, conn net.Packet
 		if err != nil {
 			status, changed := state.detachUDP(epoch, conn)
 			if changed {
+				s.note(state, "", "UDP 已关闭: "+disconnectReason(err))
 				s.emitStatus(state, status)
 			}
 			return
@@ -82,7 +89,6 @@ func (s *Service) sendUDP(state *sessionState, target string, payload []byte, is
 	if err != nil {
 		return fmt.Errorf("远端地址无效: %w", err)
 	}
-	s.recordSend(state, remote.String(), payload, isHex)
 	written, err := conn.WriteTo(payload, remote)
 	if err != nil {
 		return fmt.Errorf("发送失败: %w", err)
@@ -90,5 +96,6 @@ func (s *Service) sendUDP(state *sessionState, target string, payload []byte, is
 	if written < len(payload) {
 		return fmt.Errorf("仅发送 %d/%d 字节", written, len(payload))
 	}
+	s.recordSend(state, remote.String(), payload, isHex)
 	return nil
 }

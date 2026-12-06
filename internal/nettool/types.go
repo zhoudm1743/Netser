@@ -30,6 +30,7 @@ type Direction string
 const (
 	DirectionSend    Direction = "send"
 	DirectionReceive Direction = "receive"
+	DirectionSystem  Direction = "system"
 )
 
 // SerialConfig carries the serial port parameters.
@@ -75,14 +76,15 @@ type UDPConfig struct {
 
 // SessionConfig is the immutable configuration of a session.
 type SessionConfig struct {
-	Name    string        `json:"name"`
-	Kind    Kind          `json:"kind"`
-	Host    string        `json:"host,omitempty"`
-	Port    int           `json:"port,omitempty"`
-	Timeout time.Duration `json:"timeout,omitempty"`
-	Serial  SerialConfig  `json:"serial,omitempty"`
-	UDP     UDPConfig     `json:"udp,omitempty"`
-	MQTT    MQTTConfig    `json:"mqtt,omitempty"`
+	Name          string        `json:"name"`
+	Kind          Kind          `json:"kind"`
+	Host          string        `json:"host,omitempty"`
+	Port          int           `json:"port,omitempty"`
+	Timeout       time.Duration `json:"timeout,omitempty"`
+	AutoReconnect bool          `json:"autoReconnect,omitempty"`
+	Serial        SerialConfig  `json:"serial,omitempty"`
+	UDP           UDPConfig     `json:"udp,omitempty"`
+	MQTT          MQTTConfig    `json:"mqtt,omitempty"`
 }
 
 // SessionSnapshot is a safe copy of a session and its current status.
@@ -94,6 +96,7 @@ type SessionSnapshot struct {
 	Host          string         `json:"host,omitempty"`
 	Port          int            `json:"port,omitempty"`
 	Timeout       time.Duration  `json:"timeout,omitempty"`
+	AutoReconnect bool           `json:"autoReconnect,omitempty"`
 	Serial        SerialConfig   `json:"serial,omitempty"`
 	UDP           UDPConfig      `json:"udp,omitempty"`
 	MQTT          MQTTConfig     `json:"mqtt,omitempty"`

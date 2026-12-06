@@ -43,6 +43,11 @@ func (s *Service) connectMQTT(state *sessionState, epoch uint64, cfg SessionConf
 	})
 	opts.SetConnectionLostHandler(func(client mqtt.Client, err error) {
 		if status, changed := state.detachMQTT(epoch, client); changed {
+			reason := "连接已断开"
+			if err != nil {
+				reason = err.Error()
+			}
+			s.note(state, fmt.Sprintf("%s:%d", m.Broker, m.Port), "MQTT 连接已断开: "+reason)
 			s.emitStatus(state, status)
 			if err != nil {
 				s.events.emit(Event{Kind: EventError, SessionID: state.id, Err: err, Context: "mqtt-lost"})
@@ -76,12 +81,14 @@ func (s *Service) connectMQTT(state *sessionState, epoch uint64, cfg SessionConf
 	}
 
 	s.emitStatus(state, StatusConnected)
+	s.note(state, fmt.Sprintf("%s:%d", m.Broker, m.Port), fmt.Sprintf("MQTT 已连接: %s:%d", m.Broker, m.Port))
 	return nil
 }
 
 func (s *Service) mqttConnectFailed(state *sessionState, epoch uint64, client mqtt.Client, err error) error {
 	client.Disconnect(250)
 	if status, changed := state.detachMQTT(epoch, client); changed {
+		s.note(state, "", "MQTT 连接失败: "+err.Error())
 		s.emitStatus(state, status)
 	}
 	return err
@@ -102,7 +109,7 @@ func (s *Service) Publish(id, topic, input string, isHex bool, qos byte, retain 
 		return fmt.Errorf("连接未建立")
 	}
 
-	payload, err := decodePayload(input, isHex)
+	payload, err := decodePayloadAllowEmpty(input, isHex)
 	if err != nil {
 		return err
 	}
@@ -117,6 +124,13 @@ func (s *Service) Publish(id, topic, input string, isHex bool, qos byte, retain 
 		qos = 0
 	}
 
+	token := client.Publish(topic, qos, retain, payload)
+	if !token.WaitTimeout(state.config().Timeout) {
+		return fmt.Errorf("MQTT 发布超时")
+	}
+	if err := token.Error(); err != nil {
+		return fmt.Errorf("MQTT 发布失败: %w", err)
+	}
 	s.record(state, Message{
 		Direction: DirectionSend,
 		Data:      append([]byte(nil), payload...),
@@ -126,14 +140,6 @@ func (s *Service) Publish(id, topic, input string, isHex bool, qos byte, retain 
 		Retain:    retain,
 		Timestamp: time.Now().UnixMilli(),
 	})
-
-	token := client.Publish(topic, qos, retain, payload)
-	if !token.WaitTimeout(state.config().Timeout) {
-		return fmt.Errorf("MQTT 发布超时")
-	}
-	if err := token.Error(); err != nil {
-		return fmt.Errorf("MQTT 发布失败: %w", err)
-	}
 	return nil
 }
 

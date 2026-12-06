@@ -37,6 +37,8 @@ type sessionForm struct {
 	serverPort string
 	timeout    string
 
+	autoReconnect bool
+
 	udpLocalPort  string
 	udpRemoteHost string
 	udpRemotePort string
@@ -101,6 +103,7 @@ func (a *App) showNewSessionFor(kind, name string) {
 	clientPort := "8080"
 	serverPort := "8080"
 	timeout := "5"
+	autoReconnect := true
 	udpLocalPort := "0"
 	udpRemoteHost := "127.0.0.1"
 	udpRemotePort := "8080"
@@ -152,6 +155,7 @@ func (a *App) showNewSessionFor(kind, name string) {
 			field("主机地址", hostInput),
 			field("端口", clientPortInput),
 			field("超时时间(秒)", timeoutInput),
+			ui.Checkbox("断线自动重连", &autoReconnect),
 		).Gap(8)
 
 	case sessionKindTCPServer:
@@ -199,6 +203,7 @@ func (a *App) showNewSessionFor(kind, name string) {
 				field("停止位", stopSelect),
 				field("校验位", paritySelect),
 			).Gap(8),
+			ui.Checkbox("断线自动重连", &autoReconnect),
 		).Gap(8)
 
 	case sessionKindMQTT:
@@ -235,6 +240,7 @@ func (a *App) showNewSessionFor(kind, name string) {
 				ui.Checkbox("跳过证书校验", &mqttSkipVerify),
 				ui.Checkbox("Clean Session", &mqttCleanSession),
 			).Gap(10),
+			ui.Checkbox("断线自动重连", &autoReconnect),
 		).Gap(8)
 
 	default:
@@ -249,7 +255,8 @@ func (a *App) showNewSessionFor(kind, name string) {
 		form := sessionForm{
 			kind: kind,
 			name: name, host: host, clientPort: clientPort, serverPort: serverPort, timeout: timeout,
-			udpLocalPort: udpLocalPort, udpRemoteHost: udpRemoteHost, udpRemotePort: udpRemotePort,
+			autoReconnect: autoReconnect,
+			udpLocalPort:  udpLocalPort, udpRemoteHost: udpRemoteHost, udpRemotePort: udpRemotePort,
 			serialPort: serialPort, baudRate: baudRate, dataBits: dataBits, stopBits: stopBits, parity: parity,
 			mqttBroker: mqttBroker, mqttPort: mqttPort, mqttClientID: mqttClientID,
 			mqttUsername: mqttUsername, mqttPassword: mqttPassword,
@@ -299,8 +306,9 @@ func buildSessionConfig(form sessionForm) (nettool.SessionConfig, error) {
 	}
 
 	cfg := nettool.SessionConfig{
-		Name:    strings.TrimSpace(form.name),
-		Timeout: time.Duration(timeoutSeconds) * time.Second,
+		Name:          strings.TrimSpace(form.name),
+		Timeout:       time.Duration(timeoutSeconds) * time.Second,
+		AutoReconnect: form.autoReconnect,
 	}
 
 	switch form.kind {
@@ -401,6 +409,9 @@ func buildSessionConfig(form sessionForm) (nettool.SessionConfig, error) {
 
 	default:
 		return cfg, errors.New("请选择会话类型")
+	}
+	if form.kind == sessionKindTCPServer || form.kind == sessionKindUDPClient || form.kind == sessionKindUDPServer {
+		cfg.AutoReconnect = false
 	}
 	return cfg, nil
 }

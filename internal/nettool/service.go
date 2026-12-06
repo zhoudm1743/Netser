@@ -114,6 +114,7 @@ func (s *Service) Connect(id string) error {
 			return fmt.Errorf("连接已取消")
 		}
 		s.emitStatus(state, StatusConnected)
+		s.note(state, address, "已连接 "+address)
 		go s.readLoop(state, epoch, conn, "", "", false)
 
 	case KindTCPServer:
@@ -126,6 +127,7 @@ func (s *Service) Connect(id string) error {
 			return fmt.Errorf("监听已取消")
 		}
 		s.emitStatus(state, StatusListening)
+		s.note(state, "", fmt.Sprintf("开始监听 :%d", cfg.Port))
 		go s.acceptLoop(state, epoch, listener)
 
 	case KindUDPClient, KindUDPServer:
@@ -141,9 +143,13 @@ func (s *Service) Connect(id string) error {
 			return fmt.Errorf("连接已取消")
 		}
 		s.emitStatus(state, StatusConnected)
+		s.note(state, cfg.Serial.Port, fmt.Sprintf("串口已打开: %s @ %d", cfg.Serial.Port, cfg.Serial.BaudRate))
 		go s.readLoop(state, epoch, port, "", "", false)
 
 	case KindMQTT:
+		if err := s.checkMQTTClientID(state, cfg.MQTT.ClientID); err != nil {
+			return s.abortConnect(state, epoch, err)
+		}
 		return s.connectMQTT(state, epoch, cfg)
 
 	default:
@@ -154,9 +160,35 @@ func (s *Service) Connect(id string) error {
 
 func (s *Service) abortConnect(state *sessionState, epoch uint64, err error) error {
 	if state.failConnect(epoch) {
+		s.note(state, "", "连接失败: "+err.Error())
 		s.emitStatus(state, StatusDisconnected)
 	}
 	return err
+}
+
+// checkMQTTClientID stops two live sessions in this process from sharing a
+// Client ID, which makes brokers kick one of them.
+func (s *Service) checkMQTTClientID(state *sessionState, clientID string) error {
+	clientID = strings.TrimSpace(clientID)
+	if clientID == "" {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for id, other := range s.sessions {
+		if id == state.id {
+			continue
+		}
+		cfg := other.config()
+		if cfg.Kind != KindMQTT || strings.TrimSpace(cfg.MQTT.ClientID) != clientID {
+			continue
+		}
+		status := other.currentStatus()
+		if status == StatusConnected || status == StatusConnecting {
+			return fmt.Errorf("Client ID %q 已被会话 %q 使用", clientID, cfg.Name)
+		}
+	}
+	return nil
 }
 
 // Disconnect closes the live transport and returns the session to the
@@ -183,8 +215,23 @@ func (s *Service) Disconnect(id string) error {
 		resources.mqtt.Disconnect(250)
 	}
 	if changed {
-		s.emitStatus(state, StatusDisconnected)
+		kind := state.config().Kind
+		switch kind {
+		case KindTCPClient:
+			s.note(state, "", "已断开")
+		case KindSerial:
+			s.note(state, "", "串口已关闭")
+		case KindTCPServer:
+			s.note(state, "", "已停止监听")
+		case KindUDPClient, KindUDPServer:
+			s.note(state, "", "UDP 已关闭")
+		case KindMQTT:
+			s.note(state, "", "MQTT 已断开")
+		}
 	}
+	// Emit the manual marker even when the session was already disconnected,
+	// so the UI can cancel a pending auto-reconnect timer.
+	s.events.emit(Event{Kind: EventStatus, SessionID: state.id, Status: StatusDisconnected, Context: "manual"})
 	return nil
 }
 
@@ -252,8 +299,11 @@ func (s *Service) SendTo(id, target, input string, isHex bool) error {
 		if conn == nil {
 			return fmt.Errorf("连接未建立")
 		}
+		if err := s.writeConn(conn, payload); err != nil {
+			return err
+		}
 		s.recordSend(state, "", payload, isHex)
-		return s.writeConn(conn, payload)
+		return nil
 
 	case KindUDPClient, KindUDPServer:
 		return s.sendUDP(state, target, payload, isHex)
@@ -269,8 +319,11 @@ func (s *Service) SendTo(id, target, input string, isHex bool) error {
 		if target != "" {
 			for _, peer := range peers {
 				if peer.Remote == target {
+					if err := s.writeConn(peer.Conn, payload); err != nil {
+						return err
+					}
 					s.recordSend(state, target, payload, isHex)
-					return s.writeConn(peer.Conn, payload)
+					return nil
 				}
 			}
 			return fmt.Errorf("客户端不存在: %s", target)
@@ -278,7 +331,6 @@ func (s *Service) SendTo(id, target, input string, isHex bool) error {
 
 		// One logical broadcast is logged once; the per-peer fan-out is not
 		// repeated as duplicate send rows.
-		s.recordSend(state, "全部客户端", payload, isHex)
 		var firstErr error
 		sent := 0
 		for _, peer := range peers {
@@ -289,6 +341,9 @@ func (s *Service) SendTo(id, target, input string, isHex bool) error {
 				continue
 			}
 			sent++
+		}
+		if sent > 0 {
+			s.recordSend(state, "全部客户端", payload, isHex)
 		}
 		if sent == 0 && firstErr != nil {
 			return firstErr
@@ -303,8 +358,8 @@ func (s *Service) SendTo(id, target, input string, isHex bool) error {
 	}
 }
 
-// recordSend logs one logical send. It runs before the write so an instant
-// echo cannot appear before its send row.
+// recordSend logs one logical send after the write has succeeded, so a
+// failed write never looks like it reached the peer.
 func (s *Service) recordSend(state *sessionState, peer string, payload []byte, isHex bool) {
 	s.record(state, Message{
 		Direction: DirectionSend,
@@ -342,6 +397,51 @@ func (s *Service) AllMessages(id string) ([]Message, error) {
 		return nil, fmt.Errorf("会话不存在")
 	}
 	return s.store.All(id)
+}
+
+// SetAutoReconnect toggles the per-session reconnect policy.
+func (s *Service) SetAutoReconnect(id string, enabled bool) error {
+	state := s.get(id)
+	if state == nil {
+		return fmt.Errorf("会话不存在")
+	}
+	switch state.config().Kind {
+	case KindTCPClient, KindSerial, KindMQTT:
+	default:
+		return fmt.Errorf("该会话类型不支持自动重连")
+	}
+	state.setAutoReconnect(enabled)
+	return nil
+}
+
+// CountMessages returns how many stored messages match filter, including
+// history older than the UI mirror.
+func (s *Service) CountMessages(id string, filter MessageFilter) (int, error) {
+	state := s.get(id)
+	if state == nil {
+		return 0, fmt.Errorf("会话不存在")
+	}
+	return s.store.Count(id, filter)
+}
+
+// SearchMessages returns up to limit matching messages plus the total match
+// count. A non-positive limit means no display cap.
+func (s *Service) SearchMessages(id string, filter MessageFilter, limit int) ([]Message, int, error) {
+	state := s.get(id)
+	if state == nil {
+		return nil, 0, fmt.Errorf("会话不存在")
+	}
+	return s.store.Search(id, filter, limit)
+}
+
+// StreamMessages delivers matching messages one at a time for streaming
+// export without loading the whole history into memory.
+func (s *Service) StreamMessages(id string, filter MessageFilter, fn func(Message) error) error {
+	state := s.get(id)
+	if state == nil {
+		return fmt.Errorf("会话不存在")
+	}
+	return s.store.Each(id, filter, fn)
 }
 
 // Clear removes one session's message history.
@@ -407,6 +507,29 @@ func (s *Service) get(id string) *sessionState {
 
 func (s *Service) emitStatus(state *sessionState, status Status) {
 	s.events.emit(Event{Kind: EventStatus, SessionID: state.id, Status: status})
+}
+
+// RecordSystem appends a system timeline row. The desktop uses it for
+// reconnect notices that are not transport events.
+func (s *Service) RecordSystem(id, text string) error {
+	state := s.get(id)
+	if state == nil {
+		return fmt.Errorf("会话不存在")
+	}
+	s.note(state, "", text)
+	return nil
+}
+
+func (s *Service) note(state *sessionState, peer, text string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	s.record(state, Message{
+		Direction: DirectionSystem,
+		Data:      []byte(text),
+		Peer:      peer,
+		Timestamp: time.Now().UnixMilli(),
+	})
 }
 
 func (s *Service) record(state *sessionState, message Message) {
@@ -560,6 +683,9 @@ func normalizeConfig(cfg SessionConfig) (SessionConfig, error) {
 	default:
 		return cfg, errors.New("不支持的会话类型")
 	}
+	if cfg.Kind != KindTCPClient && cfg.Kind != KindSerial && cfg.Kind != KindMQTT {
+		cfg.AutoReconnect = false
+	}
 	return cfg, nil
 }
 
@@ -570,7 +696,26 @@ func decodePayload(input string, isHex bool) ([]byte, error) {
 		}
 		return []byte(input), nil
 	}
+	data, err := decodeHexPayload(input)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, errors.New("数据为空")
+	}
+	return data, nil
+}
 
+// decodePayloadAllowEmpty is used by MQTT publish: a zero-length payload is
+// valid (with Retain it clears a retained message).
+func decodePayloadAllowEmpty(input string, isHex bool) ([]byte, error) {
+	if !isHex {
+		return []byte(input), nil
+	}
+	return decodeHexPayload(input)
+}
+
+func decodeHexPayload(input string) ([]byte, error) {
 	clean := strings.Map(func(r rune) rune {
 		switch r {
 		case ' ', '\t', '\r', '\n', ':', '-', ',':
@@ -581,7 +726,7 @@ func decodePayload(input string, isHex bool) ([]byte, error) {
 	clean = strings.ReplaceAll(clean, "0x", "")
 	clean = strings.ReplaceAll(clean, "0X", "")
 	if clean == "" {
-		return nil, errors.New("数据为空")
+		return nil, nil
 	}
 	if len(clean)%2 != 0 {
 		return nil, errors.New("十六进制数据长度必须为偶数")

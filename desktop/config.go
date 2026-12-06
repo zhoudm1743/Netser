@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -30,25 +31,87 @@ func configPath() string {
 }
 
 func loadConfig() config {
-	var cfg config
-	data, err := os.ReadFile(configPath())
-	if err != nil {
+	path := configPath()
+	if cfg, ok := readConfigFile(path); ok {
 		return cfg
 	}
-	_ = json.Unmarshal(data, &cfg)
-	return cfg
+	if cfg, ok := readConfigFile(path + ".bak"); ok {
+		log.Printf("配置已损坏，已从备份恢复: %s.bak", path)
+		return cfg
+	}
+	return config{}
+}
+
+func readConfigFile(path string) (config, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return config{}, false
+	}
+	var cfg config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		log.Printf("解析配置 %s 失败: %v", path, err)
+		return config{}, false
+	}
+	return cfg, true
 }
 
 func saveConfig(cfg config) {
 	path := configPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return
-	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
+		log.Printf("序列化配置失败: %v", err)
 		return
 	}
-	if err := os.WriteFile(path, data, 0o600); err == nil {
-		_ = os.Chmod(path, 0o600)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		log.Printf("创建配置目录失败: %v", err)
+		return
 	}
+
+	// Keep the last valid version as a fallback. A corrupt current file is
+	// not copied over a good backup.
+	if old, err := os.ReadFile(path); err == nil && len(old) > 0 {
+		var previous config
+		if json.Unmarshal(old, &previous) == nil {
+			if err := os.WriteFile(path+".bak", old, 0o600); err != nil {
+				log.Printf("写入配置备份失败: %v", err)
+			}
+		}
+	}
+
+	if err := writeConfigAtomic(path, data); err != nil {
+		log.Printf("保存配置失败: %v", err)
+	}
+}
+
+func writeConfigAtomic(path string, data []byte) error {
+	temp, err := os.CreateTemp(filepath.Dir(path), ".config-*")
+	if err != nil {
+		return err
+	}
+	name := temp.Name()
+	cleanup := func() {
+		_ = temp.Close()
+		_ = os.Remove(name)
+	}
+	if err := temp.Chmod(0o600); err != nil {
+		cleanup()
+		return err
+	}
+	if _, err := temp.Write(data); err != nil {
+		cleanup()
+		return err
+	}
+	if err := temp.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, path); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	return nil
 }

@@ -387,6 +387,7 @@ func toSessionInfo(snapshot nettool.SessionSnapshot) sessionInfo {
 		KindLabel:      kindLabel(snapshot.Kind),
 		Status:         string(snapshot.Status),
 		StatusLabel:    statusLabel(snapshot.Status),
+		AutoReconnect:  snapshot.AutoReconnect,
 		Address:        address(snapshot),
 		TimeoutSeconds: snapshot.Timeout.Seconds(),
 		CreatedAt:      snapshot.CreatedAt.Format(time.RFC3339),

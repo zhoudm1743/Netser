@@ -25,8 +25,12 @@ func (a *App) recomputeFiltered() {
 			if message.Direction != nettool.DirectionReceive {
 				continue
 			}
+		case "系统":
+			if message.Direction != nettool.DirectionSystem {
+				continue
+			}
 		}
-		if a.topicFilter != "" && a.topicFilter != topicFilterAll && !topicMatches(a.topicFilter, message.Topic) {
+		if a.topicFilter != "" && a.topicFilter != topicFilterAll && !nettool.TopicMatches(a.topicFilter, message.Topic) {
 			continue
 		}
 		if query != "" {
@@ -40,40 +44,143 @@ func (a *App) recomputeFiltered() {
 	a.filtered = out
 }
 
-// applyFilter applies the current filter and optionally clears the selection.
+// applyFilter applies the current filter. Mirror matches render immediately;
+// when a filter is active a background query replaces them with matches from
+// the full stored history, so the 2000-row UI mirror never limits search.
 func (a *App) applyFilter(resetSelection bool) {
 	a.recomputeFiltered()
 	if resetSelection {
+		a.selectedMessage = nil
 		a.updatingMessages = true
 		a.messageTable.SetSelected(-1)
 		a.updatingMessages = false
 	}
+
+	a.filterGen++
+	gen := a.filterGen
+	filter := a.currentFilter()
+	a.pendingFiltered = nil
+
+	if !filter.Active() || a.smoke != nil || a.current == "" {
+		a.filterLoading = false
+		a.filterTotal = len(a.messages)
+		a.rebuildMessages()
+		return
+	}
+
+	a.filterLoading = true
 	a.rebuildMessages()
+
+	id := a.current
+	go func() {
+		messages, total, err := a.svc.SearchMessages(id, filter, maxSearchRows)
+		if err != nil {
+			a.post(func() {
+				if a.current != id || a.filterGen != gen {
+					return
+				}
+				a.filterLoading = false
+				a.filterTotal = len(a.filtered)
+				a.setStatus("搜索失败: " + err.Error())
+				a.rebuildMessages()
+			})
+			return
+		}
+		a.post(func() {
+			if a.current != id || a.filterGen != gen {
+				return
+			}
+			a.filtered = messages
+			a.filterTotal = total
+			for _, message := range a.pendingFiltered {
+				if len(a.filtered) >= maxSearchRows {
+					break
+				}
+				if !containsMessage(a.filtered, message) {
+					a.filtered = append(a.filtered, message)
+				}
+			}
+			if len(a.filtered) > a.filterTotal {
+				a.filterTotal = len(a.filtered)
+			}
+			a.pendingFiltered = nil
+			a.filterLoading = false
+			a.rebuildMessages()
+		})
+	}()
 }
 
-// topicMatches reports whether an MQTT topic matches a subscription
-// filter, including the + (one level) and # (remaining levels) wildcards.
-func topicMatches(filter, topic string) bool {
-	if filter == topic {
-		return true
+// currentFilter translates the toolbar controls into a stored-history filter.
+func (a *App) currentFilter() nettool.MessageFilter {
+	filter := nettool.MessageFilter{Text: strings.TrimSpace(a.filterText)}
+	switch a.filterDirection {
+	case "发送":
+		filter.Direction = nettool.DirectionSend
+	case "接收":
+		filter.Direction = nettool.DirectionReceive
+	case "系统":
+		filter.Direction = nettool.DirectionSystem
 	}
-	filterLevels := strings.Split(filter, "/")
-	topicLevels := strings.Split(topic, "/")
-	for index, level := range filterLevels {
-		if level == "#" {
+	if a.topicFilter != "" && a.topicFilter != topicFilterAll {
+		filter.Topic = a.topicFilter
+	}
+	return filter
+}
+
+func (a *App) hasActiveFilter() bool {
+	return a.currentFilter().Active()
+}
+
+// matchesMessageFilter mirrors the store-side filter for live messages that
+// arrive while a full-history result is already displayed.
+func matchesMessageFilter(message nettool.Message, filter nettool.MessageFilter) bool {
+	if filter.Direction != "" && message.Direction != filter.Direction {
+		return false
+	}
+	if filter.Topic != "" && !nettool.TopicMatches(filter.Topic, message.Topic) {
+		return false
+	}
+	query := strings.ToLower(strings.TrimSpace(filter.Text))
+	if query != "" {
+		haystack := strings.ToLower(string(message.Data) + " " + hex.EncodeToString(message.Data) + " " + message.Peer + " " + message.Topic)
+		if !strings.Contains(haystack, query) {
+			return false
+		}
+	}
+	return true
+}
+
+func containsMessage(messages []nettool.Message, target nettool.Message) bool {
+	for _, message := range messages {
+		if sameMessage(message, target) {
 			return true
 		}
-		if index >= len(topicLevels) {
-			return false
-		}
-		if level == "+" {
-			continue
-		}
-		if level != topicLevels[index] {
-			return false
+	}
+	return false
+}
+
+// containsRecentMessage checks only the tail: live messages are appended in
+// order, so a query result can only duplicate the newest few rows.
+func containsRecentMessage(messages []nettool.Message, target nettool.Message) bool {
+	start := len(messages) - 64
+	if start < 0 {
+		start = 0
+	}
+	for _, message := range messages[start:] {
+		if sameMessage(message, target) {
+			return true
 		}
 	}
-	return len(filterLevels) == len(topicLevels)
+	return false
+}
+
+func sameMessage(left, right nettool.Message) bool {
+	if left.Timestamp != right.Timestamp || left.Direction != right.Direction ||
+		left.Peer != right.Peer || left.Topic != right.Topic ||
+		left.QoS != right.QoS || left.Retain != right.Retain || left.IsHex != right.IsHex {
+		return false
+	}
+	return string(left.Data) == string(right.Data)
 }
 
 // refreshPeerSelect keeps the send-target selector in step with a TCP
